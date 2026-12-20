@@ -86,6 +86,14 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
         {currentAccount ? (
           <span className="text-xs text-amber-300 truncate max-w-[88px]">{currentAccount.name}</span>
+        ) : onOpenAuthModal ? (
+          <button
+            type="button"
+            onClick={() => onOpenAuthModal('login')}
+            className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 text-xs font-bold"
+          >
+            로그인
+          </button>
         ) : (
           <span className="w-8" />
         )}
@@ -278,7 +286,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {showSettingsDropdown && (
-                <div className="absolute left-0 right-0 bottom-full mb-2 w-64 max-w-[calc(100vw-2rem)] bg-stone-800 border border-stone-700 rounded-xl shadow-xl p-4 text-stone-200 text-sm z-50">
+                <div className="absolute left-0 right-0 bottom-full mb-2 w-full sm:w-64 max-w-[calc(100vw-2rem)] bg-stone-800 border border-stone-700 rounded-xl shadow-xl p-4 text-stone-200 text-sm z-50">
                   <div className="flex items-center justify-between pb-3 border-b border-stone-700">
                     <span className="font-semibold text-stone-100 flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-amber-400" />

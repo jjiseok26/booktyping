@@ -61,8 +61,8 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
   const earnedPoints = result.earnedEffortPoints || Math.round(result.totalChars * 1.2 + 150 + result.durationSeconds * 0.8);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/75 backdrop-blur-md animate-fade-in">
-      <div className="bg-stone-900 border border-stone-700/80 rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl text-stone-100 overflow-hidden relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-stone-950/75 backdrop-blur-md animate-fade-in">
+      <div className="bg-stone-900 border border-stone-700/80 rounded-3xl max-w-xl w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 sm:p-8 shadow-2xl text-stone-100 relative">
         {/* Glow accent */}
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 

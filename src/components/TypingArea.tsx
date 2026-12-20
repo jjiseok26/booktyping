@@ -71,6 +71,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   const [completedResult, setCompletedResult] = useState<TypingSessionResult | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const typingBoxRef = useRef<HTMLDivElement>(null);
   const skipProgressSave = useRef(true);
   const composingRef = useRef(false);
   const ignoreInputUntilRef = useRef(0);
@@ -101,12 +102,34 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     [activeSentences.length]
   );
 
-  // Focus input on mount or sentence change
+  const scrollTypingBoxIntoView = useCallback(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 640) return;
+    typingBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  // Focus input on desktop mount or when advancing sentences while already typing
   useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      if (document.activeElement === inputRef.current) {
+        scrollTypingBoxIntoView();
+      }
+      return;
     }
-  }, [sentenceIndex, book.id]);
+    inputRef.current?.focus();
+  }, [sentenceIndex, book.id, scrollTypingBoxIntoView]);
+
+  // Keep active sentence and input visible when mobile virtual keyboard resizes viewport
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const handleResize = () => {
+      if (window.innerWidth < 640 && document.activeElement === inputRef.current) {
+        typingBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+    vv.addEventListener('resize', handleResize);
+    return () => vv.removeEventListener('resize', handleResize);
+  }, []);
 
   // Restore in-progress typing when the student returns to this work
   useEffect(() => {
@@ -204,24 +227,30 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     }
   }, [settings.font]);
 
-  // Font size class helper
+  // Font size class helper (>= 16px on mobile to prevent iOS Safari auto-zoom on input focus)
   const fontSizeClass = useMemo(() => {
     switch (settings.fontSize) {
       case 'sm':
-        return 'text-lg sm:text-xl leading-relaxed';
+        return 'text-base sm:text-xl leading-relaxed';
       case 'md':
-        return 'text-xl sm:text-2xl leading-relaxed';
+        return 'text-lg sm:text-2xl leading-relaxed';
       case 'xl':
-        return 'text-2xl sm:text-4xl leading-loose';
+        return 'text-xl sm:text-4xl leading-loose';
       case 'lg':
       default:
-        return 'text-2xl sm:text-3xl leading-relaxed';
+        return 'text-lg sm:text-3xl leading-relaxed';
     }
   }, [settings.fontSize]);
 
   // Handle sentence completion or transition to next
-  const handleCompleteSentence = useCallback(() => {
+  const handleCompleteSentence = useCallback((fromUserGesture = false) => {
     if (completingRef.current) return;
+    const rawLive = inputRef.current?.value ? normalizeTypingText(inputRef.current.value, false) : userInput;
+    const finalInput =
+      !targetSentence.endsWith(' ') && rawLive === `${targetSentence} `
+        ? targetSentence
+        : rawLive || userInput;
+
     completingRef.current = true;
     if (completeTimerRef.current) {
       clearTimeout(completeTimerRef.current);
@@ -232,7 +261,22 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     window.setTimeout(() => {
       completingRef.current = false;
     }, 180);
-    if (inputRef.current) inputRef.current.value = '';
+
+    const isFinalSentence = sentenceIndex >= activeSentences.length - 1;
+    const nextIndex = sentenceIndex + 1;
+    const willOpenPrompt = !isFinalSentence && nextIndex % 10 === 0 && nextIndex < activeSentences.length;
+
+    if (inputRef.current) {
+      inputRef.current.value = '';
+      if (isFinalSentence || willOpenPrompt) {
+        composingRef.current = false;
+        inputRef.current.blur();
+      } else if (fromUserGesture && composingRef.current) {
+        composingRef.current = false;
+        inputRef.current.blur();
+        inputRef.current.focus({ preventScroll: true });
+      }
+    }
     setUserInput('');
 
     // Record current sentence stats
@@ -243,7 +287,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
     for (let i = 0; i < targetSentence.length; i++) {
       const tChar = targetSentence[i];
-      const uChar = userInput[i] || '';
+      const uChar = finalInput[i] || '';
       const comp = compareCharAccuracy(tChar, uChar);
       sentenceCorrectStrokes += comp.correctStrokes;
 
@@ -265,7 +309,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     setSessionMistypedLetters(mistypes);
 
     // If this was the final sentence of the active text
-    if (sentenceIndex >= activeSentences.length - 1) {
+    if (isFinalSentence) {
       const totalTime = Math.max(1, elapsedSeconds);
       const finalCpm = Math.round((nextCorrect / totalTime) * 60);
       const finalAccuracy = Math.min(100, Math.max(0, Math.round((nextCorrect / Math.max(1, nextTotalStrokes)) * 100)));
@@ -310,8 +354,8 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       setSentenceIndex((prev) => prev + 1);
       setUserInput('');
       setErrorCount(0);
-      const nextIndex = sentenceIndex + 1;
-      if (nextIndex % 10 === 0 && nextIndex < activeSentences.length) {
+      setRealtimeAccuracy(100);
+      if (willOpenPrompt) {
         setParagraphDraft('');
         setParagraphPrompt({ from: nextIndex - 9, to: nextIndex });
       }
@@ -330,6 +374,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     sessionMistypedLetters,
     settings.soundVolume,
     studentId,
+    studentProfile,
     targetSentence,
     totalSessionErrors,
     userInput,
@@ -342,7 +387,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     const gen = completeGenRef.current;
     completeTimerRef.current = setTimeout(() => {
       if (gen !== completeGenRef.current) return;
-      handleCompleteSentence();
+      handleCompleteSentence(false);
     }, 80);
   };
 
@@ -352,6 +397,21 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     if (inputRef.current) inputRef.current.value = '';
   };
 
+  const handleClearSentence = () => {
+    ignoreInputUntilRef.current = Date.now() + 120;
+    if (inputRef.current) {
+      inputRef.current.value = '';
+      if (composingRef.current) {
+        composingRef.current = false;
+        inputRef.current.blur();
+      }
+      inputRef.current.focus({ preventScroll: true });
+    }
+    setUserInput('');
+    setErrorCount(0);
+    setRealtimeAccuracy(100);
+  };
+
   // Handle live input change & Korean typing analysis
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (Date.now() < ignoreInputUntilRef.current) {
@@ -359,7 +419,13 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       return;
     }
 
-    const value = normalizeTypingText(e.target.value, false);
+    const rawValue = normalizeTypingText(e.target.value, false);
+    const committedByTrailingSpace =
+      !targetSentence.endsWith(' ') && rawValue === `${targetSentence} `;
+    const value = committedByTrailingSpace ? targetSentence : rawValue;
+    if (committedByTrailingSpace && inputRef.current) {
+      inputRef.current.value = targetSentence;
+    }
     const composing =
       composingRef.current || Boolean((e.nativeEvent as InputEvent).isComposing);
 
@@ -401,10 +467,13 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       setRealtimeAccuracy(100);
     }
 
-    if (!composing && value === targetSentence) {
+    if ((!composing || committedByTrailingSpace) && value === targetSentence) {
       queueComplete();
     }
   };
+
+  const minAdvanceLength = Math.max(1, Math.ceil(targetSentence.length * 0.7));
+  const canAdvanceSentence = userInput.length >= minAdvanceLength;
 
   // Keyboard navigation & Shortcuts (Enter to advance if done, Esc to restart sentence)
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -413,13 +482,21 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       if (Date.now() < ignoreInputUntilRef.current) return;
-      if (userInput.length >= targetSentence.length * 0.7) {
-        handleCompleteSentence();
+      if (userInput.length >= minAdvanceLength) {
+        handleCompleteSentence(true);
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setUserInput('');
-      setErrorCount(0);
+      handleClearSentence();
+    }
+  };
+
+  const handleSubmitSentence = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (Date.now() < ignoreInputUntilRef.current) return;
+    const current = normalizeTypingText(inputRef.current?.value || userInput, false);
+    if (current.length >= minAdvanceLength) {
+      handleCompleteSentence(true);
     }
   };
 
@@ -451,8 +528,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   const handlePrevSentence = () => {
     if (sentenceIndex > 0) {
       setSentenceIndex((prev) => prev - 1);
-      setUserInput('');
-      setErrorCount(0);
+      handleClearSentence();
     }
   };
 
@@ -462,30 +538,31 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   );
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6" onClick={() => inputRef.current?.focus()}>
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6">
       {/* Book Context Header Card */}
-      <div className="bg-white rounded-2xl border border-stone-200/90 shadow-sm p-4 sm:p-5 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${book.coverGradient} flex items-center justify-center text-white shadow-sm shrink-0`}>
-            <BookOpen className="w-6 h-6 text-amber-300" />
+      <div className="bg-white rounded-2xl border border-stone-200/90 shadow-sm p-3 sm:p-5 mb-2.5 sm:mb-5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className={`w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br ${book.coverGradient} flex items-center justify-center text-white shadow-sm shrink-0`}>
+            <BookOpen className="w-4 h-4 sm:w-6 sm:h-6 text-amber-300" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${book.badgeColor}`}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span className={`text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md border ${book.badgeColor}`}>
                 {book.category}
               </span>
-              <span className="text-xs text-stone-500 font-medium">
-                {book.author} · 《{book.bookTitle}》 ({book.year})
+              <span className="text-[11px] sm:text-xs text-stone-500 font-medium truncate">
+                {book.author} · 《{book.bookTitle}》
+                <span className="hidden sm:inline"> ({book.year})</span>
               </span>
-              <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+              <span className="hidden sm:inline-block text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                 자유이용 만료저작물
               </span>
             </div>
-            <h2 className="font-batang text-xl sm:text-2xl font-bold text-stone-900 mt-0.5">
+            <h2 className="font-batang text-base sm:text-2xl font-bold text-stone-900 mt-0.5 truncate">
               {book.title}
             </h2>
             {studentId && sentenceIndex > 0 && (
-              <p className="text-[11px] text-amber-700 mt-1">
+              <p className="text-[11px] text-amber-700 mt-0.5 sm:mt-1">
                 이어서 필사 중 · {sentenceIndex + 1} / {activeSentences.length}문장
               </p>
             )}
@@ -493,14 +570,15 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         </div>
 
         {/* Change Book & Sentence Navigation & Full-Text Toggle */}
-        <div className="flex items-center gap-2 self-end md:self-auto flex-wrap">
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">
+        <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto flex-wrap">
+          <span className="hidden sm:inline-block text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">
             전편 필사 {activeSentences.length}문장
           </span>
 
           <button
+            type="button"
             onClick={onSelectAnotherBook}
-            className="px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors flex items-center gap-1.5"
+            className="px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors flex items-center gap-1.5"
           >
             <BookOpen className="w-3.5 h-3.5 text-stone-500" />
             <span>작품 변경</span>
@@ -508,6 +586,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
           <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 text-xs">
             <button
+              type="button"
               onClick={handlePrevSentence}
               disabled={sentenceIndex === 0}
               className="p-1 rounded text-stone-600 hover:bg-white disabled:opacity-30"
@@ -515,7 +594,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-2 font-mono font-medium text-stone-700">
+            <span className="px-1.5 sm:px-2 font-mono font-medium text-stone-700">
               {sentenceIndex + 1} / {activeSentences.length}
             </span>
             <span className="p-1 rounded text-stone-400 opacity-40" title="다음 문장은 현재 문장을 모두 입력해야 이어집니다">
@@ -526,25 +605,29 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       </div>
 
       {/* Real-time Analysis HUD Dashboard */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-3 mb-3 sm:mb-5">
         {/* Real-time Speed (CPM) */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
-            <span className="flex items-center gap-1 font-medium">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              평균 타수
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-stone-200 p-2 sm:p-3.5 shadow-sm relative overflow-hidden">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-stone-500 mb-0.5 sm:mb-1">
+            <span className="flex items-center gap-1 font-medium truncate">
+              <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500 shrink-0" />
+              <span className="sm:hidden">평균</span>
+              <span className="hidden sm:inline">평균 타수</span>
             </span>
-            <span className="text-[10px] text-stone-400">타/분</span>
+            <span className="hidden sm:inline text-[10px] text-stone-400">타/분</span>
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-3xl font-bold font-mono text-stone-900 tracking-tight">
+          <div className="flex items-baseline gap-1">
+            <span className="text-lg sm:text-3xl font-bold font-mono text-stone-900 tracking-tight">
               {realtimeCpm}
             </span>
-            <span className="text-xs text-stone-500 font-mono">CPM</span>
+            <span className="hidden sm:inline text-xs text-stone-500 font-mono">CPM</span>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-400">
-            <span>최고 타수 <strong className="text-sky-700 font-mono">{peakCpm}</strong></span>
-            <span>약 {Math.round(realtimeCpm / 5)} WPM</span>
+          <div className="mt-0.5 sm:mt-1.5 flex items-center justify-between text-[10px] sm:text-[11px] text-stone-400">
+            <span className="truncate">
+              최고 <span className="hidden sm:inline">타수 </span>
+              <strong className="text-sky-700 font-mono">{peakCpm}</strong>
+            </span>
+            <span className="hidden sm:inline">약 {Math.round(realtimeCpm / 5)} WPM</span>
           </div>
           {/* Subtle bottom indicator bar */}
           <div className="absolute bottom-0 left-0 right-0 h-1 bg-stone-100">
@@ -556,17 +639,18 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         </div>
 
         {/* Real-time Accuracy */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
-            <span className="flex items-center gap-1 font-medium">
-              <Target className="w-3.5 h-3.5 text-emerald-500" />
-              실시간 정확도
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-stone-200 p-2 sm:p-3.5 shadow-sm relative overflow-hidden">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-stone-500 mb-0.5 sm:mb-1">
+            <span className="flex items-center gap-1 font-medium truncate">
+              <Target className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-500 shrink-0" />
+              <span className="sm:hidden">정확도</span>
+              <span className="hidden sm:inline">실시간 정확도</span>
             </span>
-            <span className="text-[10px] text-stone-400">실시간</span>
+            <span className="hidden sm:inline text-[10px] text-stone-400">실시간</span>
           </div>
-          <div className="flex items-baseline gap-1.5">
+          <div className="flex items-baseline gap-0.5 sm:gap-1.5">
             <span
-              className={`text-3xl font-bold font-mono tracking-tight ${
+              className={`text-lg sm:text-3xl font-bold font-mono tracking-tight ${
                 realtimeAccuracy >= 95
                   ? 'text-emerald-600'
                   : realtimeAccuracy >= 85
@@ -576,13 +660,16 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
             >
               {realtimeAccuracy}
             </span>
-            <span className="text-xs text-stone-500 font-mono">%</span>
+            <span className="text-[11px] sm:text-xs text-stone-500 font-mono">%</span>
           </div>
-          <div className="mt-1.5 text-[11px] text-stone-400 flex items-center justify-between">
+          <div className="hidden sm:flex mt-1.5 text-[11px] text-stone-400 items-center justify-between">
             <span>기준: 95% 이상</span>
             <span className={realtimeAccuracy >= 95 ? 'text-emerald-600 font-medium' : 'text-stone-500'}>
               {realtimeAccuracy >= 95 ? '우수' : '정밀 입력 필요'}
             </span>
+          </div>
+          <div className="sm:hidden mt-0.5 text-[10px] text-stone-400 truncate">
+            {realtimeAccuracy >= 95 ? '우수' : '정밀 입력'}
           </div>
           <div className="absolute bottom-0 left-0 right-0 h-1 bg-stone-100">
             <div
@@ -595,60 +682,72 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         </div>
 
         {/* Errors & Mistypes */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
-            <span className="flex items-center gap-1 font-medium">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
-              오타수
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-stone-200 p-2 sm:p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-stone-500 mb-0.5 sm:mb-1">
+            <span className="flex items-center gap-1 font-medium truncate">
+              <AlertCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-500 shrink-0" />
+              <span>오타수</span>
             </span>
-            <span className="text-[10px] text-stone-400">실시간</span>
+            <span className="hidden sm:inline text-[10px] text-stone-400">실시간</span>
           </div>
-          <div className="flex items-baseline gap-1.5">
+          <div className="flex items-baseline gap-0.5 sm:gap-1.5">
             <span
-              className={`text-3xl font-bold font-mono tracking-tight ${
+              className={`text-lg sm:text-3xl font-bold font-mono tracking-tight ${
                 errorCount === 0 ? 'text-stone-700' : 'text-rose-600'
               }`}
             >
               {errorCount}
             </span>
-            <span className="text-xs text-stone-400 font-mono">회</span>
+            <span className="text-[11px] sm:text-xs text-stone-400 font-mono">회</span>
           </div>
-          <div className="mt-1.5 text-[11px] text-stone-400">
-            누적 오타: <strong className="text-stone-600 font-mono">{totalSessionErrors + errorCount}회</strong>
+          <div className="mt-0.5 sm:mt-1.5 text-[10px] sm:text-[11px] text-stone-400 truncate">
+            누적 <strong className="text-stone-600 font-mono">{totalSessionErrors + errorCount}회</strong>
           </div>
         </div>
 
         {/* Progression & Elapsed Time */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
-            <span className="flex items-center gap-1 font-medium">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-              진행률
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-stone-200 p-2 sm:p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-stone-500 mb-0.5 sm:mb-1">
+            <span className="flex items-center gap-1 font-medium truncate">
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-indigo-500 shrink-0" />
+              <span>진행률</span>
             </span>
-            <span className="font-mono text-stone-500 text-xs">
+            <span className="hidden sm:inline font-mono text-stone-500 text-xs">
               {Math.floor(elapsedSeconds / 60)}:{(elapsedSeconds % 60).toString().padStart(2, '0')}
             </span>
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-3xl font-bold font-mono text-indigo-600 tracking-tight">
+          <div className="flex items-baseline gap-0.5 sm:gap-1.5">
+            <span className="text-lg sm:text-3xl font-bold font-mono text-indigo-600 tracking-tight">
               {progressPercent}
             </span>
-            <span className="text-xs text-stone-400 font-mono">%</span>
+            <span className="text-[11px] sm:text-xs text-stone-400 font-mono">%</span>
           </div>
-          <div className="mt-1.5 text-[11px] text-stone-400">
-            {sentenceIndex + 1} / {activeSentences.length} 문장 완료 중
+          <div className="mt-0.5 sm:mt-1.5 text-[10px] sm:text-[11px] text-stone-400 truncate">
+            <span className="sm:hidden font-mono">
+              {Math.floor(elapsedSeconds / 60)}:{(elapsedSeconds % 60).toString().padStart(2, '0')}
+            </span>
+            <span className="hidden sm:inline">
+              {sentenceIndex + 1} / {activeSentences.length} 문장 완료 중
+            </span>
           </div>
         </div>
       </div>
 
       {/* Main Literary Typing Canvas (Parchment Paper Book Texture) */}
-      <div className="bg-[#fcfbf9] rounded-3xl border border-amber-900/15 shadow-md p-6 sm:p-10 relative transition-all overflow-hidden">
+      <div
+        ref={typingBoxRef}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, a, textarea')) return;
+          inputRef.current?.focus();
+        }}
+        className="scroll-mt-16 bg-[#fcfbf9] rounded-2xl sm:rounded-3xl border border-amber-900/15 shadow-md p-4 sm:p-10 relative transition-all overflow-hidden"
+      >
         {/* Subtle decorative classic paper border line */}
-        <div className="absolute top-3 left-3 right-3 bottom-3 border border-amber-900/10 rounded-2xl pointer-events-none" />
+        <div className="hidden sm:block absolute top-3 left-3 right-3 bottom-3 border border-amber-900/10 rounded-2xl pointer-events-none" />
 
-        {/* Preceding Sentences in gentle faded ink */}
+        {/* Preceding Sentences in gentle faded ink (desktop/tablet) */}
         {sentenceIndex > 0 && (
-          <div className="mb-6 space-y-2 opacity-40 select-none">
+          <div className="hidden sm:block mb-6 space-y-2 opacity-40 select-none">
             {activeSentences.slice(Math.max(0, sentenceIndex - 2), sentenceIndex).map((s, idx) => (
               <p key={idx} className={`${fontClass} text-base sm:text-lg text-stone-600 line-through decoration-amber-400/40`}>
                 {s}
@@ -658,16 +757,21 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         )}
 
         {/* Current Active Target Sentence with live character highlight */}
-        <div className="mb-8">
-          <div className="text-xs font-mono text-amber-800/70 mb-3 flex items-center justify-between">
-            <span>문장 {sentenceIndex + 1}</span>
-            <span className="text-[11px] text-stone-400">
-              {userInput.length} / {targetSentence.length}자 입력됨
+        <div className="mb-4 sm:mb-8">
+          <div className="text-xs font-mono text-amber-800/70 mb-2 sm:mb-3 flex items-center justify-between gap-2 flex-wrap">
+            <span>문장 {sentenceIndex + 1} / {activeSentences.length}</span>
+            <span className="text-[11px] text-stone-500">
+              <span className="sm:hidden mr-2">
+                평균 <strong className="text-stone-800">{realtimeCpm}</strong> · 최고 <strong className="text-sky-700">{peakCpm}</strong>타
+              </span>
+              <span className="text-stone-400">
+                {userInput.length} / {targetSentence.length}자
+              </span>
             </span>
           </div>
 
           <div
-            className={`${fontClass} ${fontSizeClass} tracking-wide text-stone-800 break-keep select-none leading-relaxed flex flex-wrap items-center`}
+            className={`${fontClass} ${fontSizeClass} tracking-wide text-stone-800 whitespace-pre-wrap break-keep [overflow-wrap:anywhere] select-none leading-relaxed`}
           >
             {targetSentence.split('').map((char, index) => {
               const typedChar = userInput[index];
@@ -678,37 +782,46 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
               let charStyle = 'text-stone-400';
               if (isCorrect) {
-                charStyle = 'text-emerald-800 bg-emerald-100/60 rounded px-0.5 font-medium';
+                charStyle = 'text-emerald-800 bg-emerald-100/70 rounded-xs font-medium';
               } else if (isIncorrect) {
-                charStyle = 'text-rose-700 bg-rose-200/80 rounded px-0.5 underline decoration-rose-500 font-semibold';
+                charStyle = 'text-rose-700 bg-rose-200/85 rounded-xs underline decoration-rose-500 font-semibold';
               }
 
               return (
                 <span
                   key={index}
-                  className={`relative inline-block transition-colors duration-75 ${charStyle} ${
-                    isCurrent ? 'bg-amber-200/60 rounded px-0.5' : ''
+                  className={`relative transition-colors duration-75 ${charStyle} ${
+                    isCurrent ? 'bg-amber-200/70 rounded-xs' : ''
                   }`}
                 >
                   {/* Blinking cursor line before current char */}
                   {isCurrent && (
-                    <span className="absolute -left-[1px] top-1 bottom-1 w-[2.5px] bg-amber-600 animate-pulse rounded-full" />
+                    <span className="absolute -left-[1px] top-0.5 bottom-0.5 w-[2px] bg-amber-600 animate-pulse rounded-full" />
                   )}
-                  {char === ' ' ? '\u00A0' : char}
+                  {char}
                 </span>
               );
             })}
           </div>
         </div>
 
-        {/* Live Input Field (Clean, responsive, handles Korean IME perfectly) */}
-        <div className="relative mt-4">
+        {/* Live Input Field (Clean, responsive, handles Korean IME on desktop & mobile) */}
+        <form onSubmit={handleSubmitSentence} className="relative mt-3 sm:mt-4">
           <input
             ref={inputRef}
             type="text"
+            inputMode="text"
+            enterKeyHint="enter"
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
             value={userInput}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
+            onFocus={() => {
+              window.setTimeout(scrollTypingBoxIntoView, 120);
+            }}
             onCompositionStart={() => {
               composingRef.current = true;
             }}
@@ -718,7 +831,11 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
                 discardImeLeak();
                 return;
               }
-              const value = normalizeTypingText(event.currentTarget.value, false);
+              const rawValue = normalizeTypingText(event.currentTarget.value, false);
+              const value =
+                !targetSentence.endsWith(' ') && rawValue === `${targetSentence} `
+                  ? targetSentence
+                  : rawValue;
               setUserInput(value);
               if (value === targetSentence) queueComplete();
             }}
@@ -726,34 +843,69 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
             onCut={(event) => event.preventDefault()}
             onPaste={(event) => event.preventDefault()}
             onDrop={(event) => event.preventDefault()}
-            autoComplete="off"
-            placeholder="위 문장을 보며 천천히 따라 타이핑해 보세요..."
-            autoFocus
-            className={`w-full py-4 px-5 bg-white/90 rounded-2xl border-2 transition-all shadow-inner focus:outline-none ${
+            placeholder="위 문장을 보며 따라 입력해 보세요..."
+            className={`w-full py-3 px-3.5 sm:py-4 sm:px-5 sm:pr-28 bg-white/95 rounded-2xl border-2 transition-all shadow-inner focus:outline-none ${
               errorCount > 0
                 ? 'border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10'
                 : 'border-amber-900/20 focus:border-amber-600 focus:ring-4 focus:ring-amber-500/10'
             } ${fontClass} ${fontSizeClass} text-stone-900 placeholder:text-stone-400 placeholder:text-base placeholder:font-sans`}
           />
+          <button type="submit" tabIndex={-1} aria-hidden="true" className="sr-only">
+            다음 문장
+          </button>
 
-          {/* Quick Clear / Reset button */}
+          {/* Desktop Quick Clear / Reset button */}
           {userInput.length > 0 && (
             <button
-              onClick={() => {
-                setUserInput('');
-                setErrorCount(0);
-                inputRef.current?.focus();
-              }}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-xs px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium transition-colors"
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleClearSentence}
+              className="hidden sm:inline-flex absolute right-4 top-1/2 -translate-y-1/2 text-xs px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium transition-colors"
             >
               지우기 (Esc)
             </button>
           )}
+        </form>
+
+        {/* Mobile Touch Action Bar (keeps virtual keyboard open) */}
+        <div className="flex sm:hidden items-center justify-between gap-2 mt-2.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={sentenceIndex === 0}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handlePrevSentence}
+              className="px-2.5 py-2 rounded-xl text-xs font-medium bg-stone-100 active:bg-stone-200 text-stone-700 disabled:opacity-35 flex items-center gap-0.5"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>이전</span>
+            </button>
+            <button
+              type="button"
+              disabled={userInput.length === 0}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleClearSentence}
+              className="px-3 py-2 rounded-xl text-xs font-medium bg-stone-100 active:bg-stone-200 text-stone-700 disabled:opacity-35"
+            >
+              지우기
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canAdvanceSentence}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => handleCompleteSentence(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 active:bg-amber-400 text-stone-950 disabled:bg-stone-200 disabled:text-stone-400 flex items-center gap-1 transition-colors"
+          >
+            <span>{sentenceIndex >= activeSentences.length - 1 ? '필사 완료' : '다음 문장'}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Helper Hint & Shortcuts */}
-        <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-500 pt-3 border-t border-amber-900/10">
-          <div className="flex items-center gap-2">
+        <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs text-stone-500 pt-2.5 sm:pt-3 border-t border-amber-900/10">
+          <div className="hidden sm:flex items-center gap-2">
             <span className="px-1.5 py-0.5 rounded bg-stone-200/80 font-mono text-[10px] text-stone-700">Enter</span>
             <span>문장 완료 후 다음 문장으로 이동</span>
             <span className="text-stone-300">|</span>
@@ -761,8 +913,9 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
             <span>현재 문장 초기화</span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3">
             <button
+              type="button"
               onClick={() => {
                 const next = settings.soundType === 'off' ? 'typewriter' : 'off';
                 onUpdateSettings({ soundType: next });
@@ -783,6 +936,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={handleRestartExcerpt}
               className="text-stone-500 hover:text-stone-800 flex items-center gap-1 transition-colors"
             >
@@ -794,11 +948,11 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
         {/* Upcoming sentences preview below */}
         {sentenceIndex < activeSentences.length - 1 && (
-          <div className="mt-8 pt-6 border-t border-dashed border-amber-900/15">
-            <span className="text-[11px] font-mono text-stone-400 uppercase tracking-wider block mb-2">
+          <div className="mt-4 pt-3 sm:mt-8 sm:pt-6 border-t border-dashed border-amber-900/15">
+            <span className="text-[11px] font-mono text-stone-400 uppercase tracking-wider block mb-1 sm:mb-2">
               다음 구절
             </span>
-            <p className={`${fontClass} text-sm sm:text-base text-stone-500 italic opacity-60 leading-relaxed`}>
+            <p className={`${fontClass} text-xs sm:text-base text-stone-500 italic opacity-60 leading-relaxed`}>
               "{activeSentences[sentenceIndex + 1]}"
             </p>
           </div>
@@ -806,12 +960,12 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
       </div>
 
       {paragraphPrompt && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-stone-200 p-5 text-stone-800">
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-stone-950/70 backdrop-blur-sm">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-stone-200 p-4 sm:p-5 text-stone-800">
             <p className="text-xs font-mono text-amber-700 mb-1">
               {paragraphPrompt.from}~{paragraphPrompt.to}문장 · 한 문단 필사
             </p>
-            <h3 className="text-lg font-bold mb-1">지금 읽은 부분, 한 줄로 남겨 볼까요?</h3>
+            <h3 className="text-base sm:text-lg font-bold mb-1">지금 읽은 부분, 한 줄로 남겨 볼까요?</h3>
             <p className="text-xs text-stone-500 mb-3">
               느낌이나 짧은 독후 내용을 적으면 책을 다 읽고 쓰는 보고서에 함께 실립니다. 건너뛰어도 됩니다.
             </p>
@@ -821,7 +975,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
               value={paragraphDraft}
               onChange={(e) => setParagraphDraft(e.target.value)}
               placeholder="예: 주인공의 마음이 답답하게 느껴졌다."
-              className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500"
+              className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:border-amber-500"
             />
             <div className="mt-3 flex justify-end gap-2">
               <button
