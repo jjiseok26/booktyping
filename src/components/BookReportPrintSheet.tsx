@@ -35,10 +35,21 @@ export const BookReportPrintSheet: React.FC<BookReportPrintSheetProps> = ({ repo
             </td>
             <td className="w-[24%] p-2 text-center align-top border border-stone-800" rowSpan={3}>
               <div className="font-bold text-stone-700 mb-1">지도교사 확인</div>
-              <div className="w-14 h-14 mx-auto my-1 border-2 border-dashed border-stone-400 rounded-full flex items-center justify-center text-[10px] text-stone-400">
-                (인)
+              {report.teacherStamp ? (
+                <div className="w-16 h-16 mx-auto my-1 border-2 border-rose-600 rounded-full flex flex-col items-center justify-center text-[10px] font-bold text-rose-700 leading-tight px-1">
+                  <span>{report.teacherStamp}</span>
+                  {report.reviewedBy && <span className="text-[8px] font-normal mt-0.5">{report.reviewedBy}</span>}
+                </div>
+              ) : (
+                <div className="w-14 h-14 mx-auto my-1 border-2 border-dashed border-stone-400 rounded-full flex items-center justify-center text-[10px] text-stone-400">
+                  (인)
+                </div>
+              )}
+              <div className="text-[10px] text-stone-500">
+                {report.reviewedAt
+                  ? `확인일: ${new Date(report.reviewedAt).toLocaleDateString('ko-KR')}`
+                  : '평가: [ 최우수 · 우수 · 보통 ]'}
               </div>
-              <div className="text-[10px] text-stone-500">평가: [ 최우수 · 우수 · 보통 ]</div>
             </td>
           </tr>
           <tr>
@@ -183,6 +194,35 @@ export const BookReportPrintSheet: React.FC<BookReportPrintSheetProps> = ({ repo
           </tr>
         </tbody>
       </table>
+
+      {(report.teacherComment || report.teacherStamp) && (
+        <table className="w-full border-collapse border border-stone-800 mb-4">
+          <thead>
+            <tr>
+              <th className="bg-amber-50 px-3 py-1.5 border-b border-stone-800 font-sans-kr font-bold text-xs text-stone-800 text-left">
+                지도교사 한 줄 피드백
+                {report.reviewedBy && (
+                  <span className="float-right font-normal text-[10px] text-stone-500">
+                    {report.reviewedBy} 선생님
+                  </span>
+                )}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="p-3 text-xs text-stone-900 leading-relaxed font-batang">
+                {report.teacherStamp && (
+                  <span className="inline-block mr-2 px-2 py-0.5 rounded-full border border-rose-500 text-rose-700 font-sans-kr font-bold text-[10px]">
+                    {report.teacherStamp}
+                  </span>
+                )}
+                {report.teacherComment || '성실히 독후감을 작성하여 확인하였습니다.'}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       <div className="mt-8 pt-4 border-t border-stone-300 text-center font-sans-kr text-xs text-stone-600">
         <p>문학 타자연습 — 클래식 고전 문학 필사 프로젝트</p>

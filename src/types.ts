@@ -26,6 +26,7 @@ export interface StudentProfile {
 }
 
 export type RankSortMode = 'effort' | 'speed' | 'volume' | 'accuracy';
+export type LeaderboardPeriod = 'all' | 'month' | 'week';
 
 export interface StudentRankRecord {
   id: string;
@@ -41,6 +42,22 @@ export interface StudentRankRecord {
   effortScore: number;          // 노력 열정 점수 (성실도+연습량+정확도)
   titleBadge: string;           // 칭호 (예: '열정 노력왕', '성실 필사가', '속도 마스터')
   lastActive: string;           // 최근 활동 시간
+  streakDays?: number;          // 연속 필사 일수
+}
+
+export interface ClassAssignment {
+  id: string;
+  schoolName: string;
+  grade: number;        // 0 = 전학년
+  classNum: number;     // 0 = 학년 전체 반
+  excerptId: string;
+  bookTitle: string;
+  author: string;
+  dueDate: string;      // YYYY-MM-DD 또는 빈 문자열
+  requireReport: boolean;
+  note: string;
+  teacherUsername: string;
+  createdAt: number;
 }
 
 export interface BookExcerpt {
@@ -116,6 +133,10 @@ export interface BookReport {
   content: string;           // 감상 및 느낀 점
   personalTakeaway: string;  // 나에게 주는 교훈 및 다짐
   paragraphNotes?: Array<{ from: number; to: number; note: string }>;
+  teacherComment?: string;   // 지도교사 코멘트
+  teacherStamp?: string;     // 지도교사 도장 문구
+  reviewedBy?: string;       // 확인한 교사 성명/아이디
+  reviewedAt?: number;       // 확인 시각
 }
 
 export interface SentenceRealtimeState {

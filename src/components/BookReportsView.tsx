@@ -139,20 +139,20 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="도서명, 저자, 독후감 제목 검색..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-200 placeholder-stone-500 focus:outline-none focus:border-amber-500 transition-colors"
+            className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-stone-200 text-sm text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-colors"
           />
         </div>
 
-        <span className="text-xs text-stone-400 self-end sm:self-center">
-          총 <strong className="text-amber-400">{filteredReports.length}</strong>개의 독후감이 있습니다.
+        <span className="text-xs text-stone-500 self-end sm:self-center">
+          총 <strong className="text-amber-600">{filteredReports.length}</strong>개의 독후감이 있습니다.
         </span>
       </div>
 
       {/* Reports List */}
       {filteredReports.length === 0 ? (
-        <div className="bg-stone-900/60 border border-stone-800 rounded-3xl p-12 text-center text-stone-400 space-y-4">
-          <FileText className="w-12 h-12 text-stone-600 mx-auto" />
-          <p className="text-sm font-medium text-stone-300">
+        <div className="bg-white border border-dashed border-stone-300 rounded-3xl p-8 sm:p-12 text-center text-stone-500 space-y-4">
+          <FileText className="w-12 h-12 text-stone-300 mx-auto" />
+          <p className="text-base font-semibold text-stone-800">
             {searchQuery ? '검색된 독후감이 없습니다.' : '아직 작성된 독후감이 없습니다.'}
           </p>
           <p className="text-xs text-stone-500 max-w-sm mx-auto">
@@ -221,6 +221,22 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
                 <p className="text-xs text-stone-300 line-clamp-3 leading-relaxed font-batang mb-4">
                   {report.content}
                 </p>
+
+                {(report.teacherStamp || report.teacherComment) && (
+                  <div className="mb-3 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs">
+                    <div className="flex items-center gap-1.5 text-rose-300 font-semibold mb-0.5">
+                      <span>선생님 확인</span>
+                      {report.teacherStamp && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px]">
+                          {report.teacherStamp}
+                        </span>
+                      )}
+                    </div>
+                    {report.teacherComment && (
+                      <p className="text-stone-300 text-[11px] line-clamp-2">{report.teacherComment}</p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Bottom Actions */}

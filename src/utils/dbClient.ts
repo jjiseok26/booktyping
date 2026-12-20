@@ -1,4 +1,12 @@
-import { BookReport, StudentAccount, StudentRankRecord, TypingProgress, TypingSessionResult } from '../types';
+import {
+  BookReport,
+  ClassAssignment,
+  LeaderboardPeriod,
+  StudentAccount,
+  StudentRankRecord,
+  TypingProgress,
+  TypingSessionResult,
+} from '../types';
 
 type ApiResult<T> = T & { success?: boolean; message?: string };
 
@@ -151,6 +159,7 @@ export async function apiGetLeaderboard(params: {
   grade: number;
   classNum: number;
   currentStudentId?: string;
+  period?: LeaderboardPeriod;
 }): Promise<{ records: StudentRankRecord[]; classNums: number[] }> {
   const query = new URLSearchParams({
     schoolYear: params.schoolYear,
@@ -159,6 +168,7 @@ export async function apiGetLeaderboard(params: {
     classNum: String(params.classNum),
   });
   if (params.currentStudentId) query.set('currentStudentId', params.currentStudentId);
+  if (params.period && params.period !== 'all') query.set('period', params.period);
   const data = await request<{ records: StudentRankRecord[]; classNums?: number[] }>(
     `/api/leaderboard?${query.toString()}`
   );
@@ -592,4 +602,63 @@ export async function apiDeleteSchoolWork(id: string): Promise<SchoolWorkSummary
     { method: 'DELETE' }
   );
   return data.works || [];
+}
+
+export async function apiAdminSaveReportFeedback(
+  reportId: string,
+  payload: { teacherComment: string; teacherStamp: string }
+): Promise<BookReport[]> {
+  const data = await adminRequest<{ reports?: BookReport[] }>(
+    `/api/admin-reports?id=${encodeURIComponent(reportId)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  );
+  return data.reports || [];
+}
+
+export async function apiListStudentAssignments(params: {
+  schoolName: string;
+  grade: number;
+  classNum: number;
+}): Promise<ClassAssignment[]> {
+  if (!params.schoolName) return [];
+  const query = new URLSearchParams({
+    forStudent: '1',
+    schoolName: params.schoolName,
+    grade: String(params.grade || 0),
+    classNum: String(params.classNum || 0),
+  });
+  const data = await request<{ assignments?: ClassAssignment[] }>(`/api/assignments?${query.toString()}`);
+  return data.assignments || [];
+}
+
+export async function apiAdminListAssignments(schoolName = ''): Promise<ClassAssignment[]> {
+  const suffix = schoolName ? `?schoolName=${encodeURIComponent(schoolName)}` : '';
+  const data = await adminRequest<{ assignments?: ClassAssignment[] }>(`/api/assignments${suffix}`);
+  return data.assignments || [];
+}
+
+export async function apiAdminCreateAssignment(payload: {
+  schoolName?: string;
+  grade: number;
+  classNum: number;
+  excerptId: string;
+  bookTitle: string;
+  author: string;
+  dueDate?: string;
+  requireReport?: boolean;
+  note?: string;
+}): Promise<ClassAssignment[]> {
+  const data = await adminRequest<{ assignments?: ClassAssignment[] }>('/api/assignments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return data.assignments || [];
+}
+
+export async function apiAdminDeleteAssignment(id: string): Promise<ClassAssignment[]> {
+  const data = await adminRequest<{ assignments?: ClassAssignment[] }>(
+    `/api/assignments?id=${encodeURIComponent(id)}`,
+    { method: 'DELETE' }
+  );
+  return data.assignments || [];
 }

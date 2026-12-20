@@ -6,11 +6,13 @@ import { PUBLIC_DOMAIN_BOOKS, CATEGORIES, getTypingSentences } from '../data/boo
 interface BookSelectorProps {
   activeExcerptId: string;
   onSelectExcerpt: (excerpt: BookExcerpt) => void;
+  completedExcerptIds?: string[];
 }
 
 export const BookSelector: React.FC<BookSelectorProps> = ({
   activeExcerptId,
   onSelectExcerpt,
+  completedExcerptIds = [],
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('전체');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -169,9 +171,12 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
                         <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${book.badgeColor}`}>
                           {book.category}
                         </span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-                          전편 필사
-                        </span>
+                        {completedExcerptIds.includes(book.id) && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <Check className="w-3 h-3" />
+                            완주
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5">

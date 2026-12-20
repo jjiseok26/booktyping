@@ -20,12 +20,17 @@ import {
   Download,
   Search,
 } from 'lucide-react';
-import { BookReport, StudentAccount, TypingSessionResult } from '../types';
+import { BookReport, ClassAssignment, StudentAccount, TypingSessionResult } from '../types';
+import { PUBLIC_DOMAIN_BOOKS } from '../data/books';
 import {
   apiAdminCreateTeacher,
   apiAdminCreateTeachers,
   apiAdminApproveTeacher,
   apiAdminDeleteReport,
+  apiAdminSaveReportFeedback,
+  apiAdminListAssignments,
+  apiAdminCreateAssignment,
+  apiAdminDeleteAssignment,
   apiAdminDeleteSessions,
   apiAdminDeleteStudent,
   apiAdminDeleteTeacher,
@@ -60,7 +65,7 @@ import { downloadStudentWorkbook, parseStudentSpreadsheet } from '../utils/stude
 import { SchoolNameField } from './SchoolNameField';
 import { BookReportPrintSheet } from './BookReportPrintSheet';
 
-type AdminTab = 'overview' | 'approvals' | 'students' | 'sessions' | 'reports' | 'teachers' | 'works';
+type AdminTab = 'overview' | 'approvals' | 'students' | 'sessions' | 'reports' | 'assignments' | 'teachers' | 'works';
 type StaffRole = 'admin' | 'teacher' | 'school_admin';
 type LoginMode = 'admin' | 'teacher';
 type AdminStudent = StudentAccount & { sessionCount: number; reportCount: number; totalChars: number; approved?: boolean };
@@ -169,6 +174,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const [selectedSessionKeys, setSelectedSessionKeys] = useState<string[]>([]);
   const [reports, setReports] = useState<BookReport[]>([]);
   const [viewingReport, setViewingReport] = useState<BookReport | null>(null);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackStamp, setFeedbackStamp] = useState('참 잘했어요');
+  const [savingFeedback, setSavingFeedback] = useState(false);
+  const [assignments, setAssignments] = useState<ClassAssignment[]>([]);
+  const [asgExcerptId, setAsgExcerptId] = useState(PUBLIC_DOMAIN_BOOKS[0]?.id || '');
+  const [asgGrade, setAsgGrade] = useState('0');
+  const [asgClassNum, setAsgClassNum] = useState('0');
+  const [asgDueDate, setAsgDueDate] = useState('');
+  const [asgRequireReport, setAsgRequireReport] = useState(false);
+  const [asgNote, setAsgNote] = useState('');
+  const [asgMessage, setAsgMessage] = useState('');
   const [teachers, setTeachers] = useState<TeacherRow[]>([]);
   const [pendingTeachers, setPendingTeachers] = useState<TeacherRow[]>([]);
   const [approvalError, setApprovalError] = useState<string | null>(null);
@@ -229,18 +245,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     staffRole === 'admin' ? '관리자 콘솔' : staffRole === 'school_admin' ? '학교 최고관리자 콘솔' : '담임교사 콘솔';
 
   const loadDashboard = async (role: StaffRole = staffRole) => {
-    const [nextOverview, nextStudents, nextSessions, nextReports, nextSchools] = await Promise.all([
+    const [nextOverview, nextStudents, nextSessions, nextReports, nextSchools, nextAssignments] = await Promise.all([
       apiAdminOverview(),
       apiAdminStudents(),
       apiAdminSessions(),
       apiAdminReports(),
       apiListSchools(),
+      apiAdminListAssignments().catch(() => [] as ClassAssignment[]),
     ]);
     setOverview(nextOverview);
     setStudents(nextStudents);
     setSessions(nextSessions);
     setReports(nextReports);
     setSchools(nextSchools);
+    setAssignments(nextAssignments);
     setTeachers([]);
     setTeacherSearched(false);
   };
@@ -983,6 +1001,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
               ['students', '학생', Users],
               ['sessions', '필사 기록', Keyboard],
               ['reports', '독후감', FileText],
+              ['assignments', assignments.length ? `필사 과제 ${assignments.length}` : '필사 과제', Check],
               ...(isAdmin || canManageWorks ? ([['works', isAdmin ? '학교 작품 내려받기' : '학교 작품', BookOpen]] as const) : []),
               ...(canManageTeachers ? ([['teachers', '담임교사', UserPlus]] as const) : []),
             ] as const
@@ -1384,10 +1403,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
               `${report.rating}점`,
               formatSessionWhen(report.createdAt),
               <span key={report.id} className="flex items-center justify-end gap-2">
+                {report.teacherStamp && (
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                    {report.teacherStamp}
+                  </span>
+                )}
                 <button
                   className="text-stone-500 hover:text-amber-700"
-                  title="독후감 보기"
-                  onClick={() => setViewingReport(report)}
+                  title="독후감 보기 및 피드백"
+                  onClick={() => {
+                    setViewingReport(report);
+                    setFeedbackComment(report.teacherComment || '');
+                    setFeedbackStamp(report.teacherStamp || '참 잘했어요');
+                  }}
                 >
                   <Eye className="w-4 h-4" />
                 </button>
@@ -1420,6 +1448,188 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
             ])}
           />
         )}
+        {tab === 'assignments' && (
+          <section className="space-y-4">
+            <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-stone-900">학급 필사 과제 출제</h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  작품과 대상 학년·반, 마감일을 지정하면 학생 필사 화면 상단에 과제가 표시되고 제출 현황이 자동 집계됩니다.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                <label className="block sm:col-span-2">
+                  <span className="text-stone-500 block mb-1">과제 작품</span>
+                  <select
+                    value={asgExcerptId}
+                    onChange={(e) => setAsgExcerptId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white"
+                  >
+                    {PUBLIC_DOMAIN_BOOKS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        [{b.category}] {b.bookTitle} - {b.title} ({b.author})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-stone-500 block mb-1">대상 학년 (0=전학년)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={asgGrade}
+                    onChange={(e) => setAsgGrade(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-stone-500 block mb-1">대상 반 (0=전체 반)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={asgClassNum}
+                    onChange={(e) => setAsgClassNum(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-stone-500 block mb-1">마감일 (선택)</span>
+                  <input
+                    type="date"
+                    value={asgDueDate}
+                    onChange={(e) => setAsgDueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="text-stone-500 block mb-1">안내 메모 (선택)</span>
+                  <input
+                    type="text"
+                    value={asgNote}
+                    onChange={(e) => setAsgNote(e.target.value)}
+                    placeholder="예: 정확도 95% 이상으로 필사 후 독후감 제출"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                  />
+                </label>
+                <label className="flex items-center gap-2 pt-5">
+                  <input
+                    type="checkbox"
+                    checked={asgRequireReport}
+                    onChange={(e) => setAsgRequireReport(e.target.checked)}
+                    className="rounded border-stone-300"
+                  />
+                  <span className="text-stone-700 font-medium">독후감 제출 포함</span>
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-xs text-emerald-700">{asgMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const selected = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === asgExcerptId);
+                    if (!selected) return;
+                    setAsgMessage('');
+                    void apiAdminCreateAssignment({
+                      schoolName: isAdmin ? schools[0] || staffSchool : staffSchool,
+                      grade: Number(asgGrade || 0),
+                      classNum: Number(asgClassNum || 0),
+                      excerptId: selected.id,
+                      bookTitle: selected.bookTitle,
+                      author: selected.author,
+                      dueDate: asgDueDate,
+                      requireReport: asgRequireReport,
+                      note: asgNote,
+                    })
+                      .then((next) => {
+                        setAssignments(next);
+                        setAsgNote('');
+                        setAsgMessage('필사 과제를 등록했습니다.');
+                      })
+                      .catch((err) => setAsgMessage(err instanceof Error ? err.message : '과제 등록에 실패했습니다.'));
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold"
+                >
+                  과제 등록
+                </button>
+              </div>
+            </div>
+
+            {assignments.length === 0 ? (
+              <div className="bg-white border border-stone-200 rounded-2xl p-8 text-center text-sm text-stone-500">
+                등록된 필사 과제가 없습니다.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {assignments.map((asg) => {
+                  const targetStudents = students.filter(
+                    (s) =>
+                      sameSchool(s.schoolName, asg.schoolName) &&
+                      (asg.grade === 0 || s.grade === asg.grade) &&
+                      (asg.classNum === 0 || s.classNum === asg.classNum)
+                  );
+                  const typedIds = new Set(
+                    sessions
+                      .filter((s) => s.excerptId === asg.excerptId && s.studentProfile?.accountId)
+                      .map((s) => String(s.studentProfile?.accountId))
+                  );
+                  const reportedIds = new Set(
+                    reports
+                      .filter((r) => r.excerptId === asg.excerptId && r.studentProfile?.accountId)
+                      .map((r) => String(r.studentProfile?.accountId))
+                  );
+                  const doneCount = targetStudents.filter(
+                    (s) => typedIds.has(s.id) && (!asg.requireReport || reportedIds.has(s.id))
+                  ).length;
+                  const pct = targetStudents.length > 0 ? Math.round((doneCount / targetStudents.length) * 100) : 0;
+                  return (
+                    <div key={asg.id} className="bg-white border border-stone-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-stone-900">{asg.bookTitle}</span>
+                          <span className="text-xs text-stone-500">{asg.author}</span>
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
+                            {asg.schoolName} {asg.grade > 0 ? `${asg.grade}학년` : '전학년'}{' '}
+                            {asg.classNum > 0 ? `${asg.classNum}반` : '전체'}
+                          </span>
+                          {asg.dueDate && (
+                            <span className="text-[11px] font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                              마감 {asg.dueDate}
+                            </span>
+                          )}
+                          {asg.requireReport && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              독후감 필수
+                            </span>
+                          )}
+                        </div>
+                        {asg.note && <p className="text-xs text-stone-500">{asg.note}</p>}
+                        <div className="flex items-center gap-2 text-xs text-stone-600 pt-1">
+                          <span>제출 현황: <strong>{doneCount} / {targetStudents.length}명</strong> ({pct}%)</span>
+                          <div className="w-28 h-1.5 bg-stone-200 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!window.confirm(`'${asg.bookTitle}' 과제를 삭제할까요?`)) return;
+                          void apiAdminDeleteAssignment(asg.id).then(setAssignments);
+                        }}
+                        className="self-start sm:self-center px-3 py-1.5 rounded-xl text-xs text-rose-600 border border-rose-200 hover:bg-rose-50"
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {tab === 'works' && isAdmin && (
           <section className="bg-white border border-stone-200 rounded-2xl divide-y">
             <p className="p-4 text-sm text-stone-600">학교에서 선생님이 올린 작품을 텍스트 파일로 내려받을 수 있습니다.</p>
@@ -1898,6 +2108,57 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 </button>
               </div>
             </div>
+            <div className="no-print mb-3 bg-stone-900/95 border border-stone-700 rounded-2xl p-3.5 text-stone-100 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-300">지도교사 확인 도장 & 한 줄 피드백</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {['참 잘했어요', '깊이 있는 감상', '성실한 필사', '최우수'].map((stamp) => (
+                    <button
+                      key={stamp}
+                      type="button"
+                      onClick={() => setFeedbackStamp(stamp)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                        feedbackStamp === stamp
+                          ? 'bg-rose-600 border-rose-400 text-white'
+                          : 'bg-stone-800 border-stone-700 text-stone-300 hover:border-stone-500'
+                      }`}
+                    >
+                      {stamp}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={feedbackComment}
+                  onChange={(e) => setFeedbackComment(e.target.value)}
+                  placeholder="학생에게 남길 격려 한 줄을 입력하세요 (A4 인쇄 용지에도 함께 출력됩니다)"
+                  className="flex-1 px-3 py-2 rounded-xl bg-stone-800 border border-stone-700 text-xs text-stone-100 focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  disabled={savingFeedback}
+                  onClick={() => {
+                    setSavingFeedback(true);
+                    void apiAdminSaveReportFeedback(viewingReport.id, {
+                      teacherComment: feedbackComment,
+                      teacherStamp: feedbackStamp,
+                    })
+                      .then((nextReports) => {
+                        setReports(nextReports);
+                        const updated = nextReports.find((r) => r.id === viewingReport.id);
+                        if (updated) setViewingReport(updated);
+                      })
+                      .finally(() => setSavingFeedback(false));
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold disabled:opacity-50 shrink-0"
+                >
+                  {savingFeedback ? '저장 중...' : '도장·피드백 저장'}
+                </button>
+              </div>
+            </div>
+
             <div className="print-preview-stage bg-[#c4bfb6] p-4 sm:p-8 rounded-2xl flex justify-center">
               <div className="w-full max-w-[210mm] min-h-[297mm] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.28)]">
                 <BookReportPrintSheet report={viewingReport} />

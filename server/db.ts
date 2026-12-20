@@ -2,9 +2,24 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { BookReport, StudentAccount, StudentRankRecord, TypingProgress, TypingSessionResult } from '../src/types';
+import type {
+  BookReport,
+  ClassAssignment,
+  LeaderboardPeriod,
+  StudentAccount,
+  StudentRankRecord,
+  TypingProgress,
+  TypingSessionResult,
+} from '../src/types';
 import { expandSchoolName, sameSchool, schoolNameVariants } from '../src/utils/schoolName';
-import { accumulateSessionStats, calculateCumulativeEffortScore, getTitleBadge, RANKING_MIN_ACCURACY } from '../src/utils/storage';
+import {
+  accumulateSessionStats,
+  calculateCumulativeEffortScore,
+  computeStreakDays,
+  getTitleBadge,
+  RANKING_MIN_ACCURACY,
+  toKstDateKey,
+} from '../src/utils/storage';
 import { normalizeTypingText } from '../src/utils/hangul';
 import {
   DEFAULT_ADMIN_PASSWORD,
@@ -259,6 +274,10 @@ function mapReport(row: SqlRow): BookReport {
     content: String(row.content),
     personalTakeaway: String(row.personal_takeaway),
     paragraphNotes: parseParagraphNotes(row.paragraph_notes),
+    teacherComment: String(row.teacher_comment || ''),
+    teacherStamp: String(row.teacher_stamp || ''),
+    reviewedBy: String(row.reviewed_by || ''),
+    reviewedAt: Number(row.reviewed_at || 0),
   };
 }
 
@@ -293,6 +312,21 @@ async function migrateExtraColumns(): Promise<void> {
       updated_at BIGINT NOT NULL,
       PRIMARY KEY (student_id, excerpt_id)
     )`,
+    `CREATE TABLE IF NOT EXISTS class_assignments (
+      id TEXT PRIMARY KEY,
+      school_name TEXT NOT NULL,
+      grade INTEGER NOT NULL DEFAULT 0,
+      class_num INTEGER NOT NULL DEFAULT 0,
+      excerpt_id TEXT NOT NULL,
+      book_title TEXT NOT NULL,
+      author TEXT NOT NULL DEFAULT '',
+      due_date TEXT NOT NULL DEFAULT '',
+      require_report INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      teacher_username TEXT NOT NULL DEFAULT '',
+      created_at BIGINT NOT NULL
+    )`,
+    'CREATE INDEX IF NOT EXISTS idx_assignments_school ON class_assignments (school_name, created_at DESC)',
   ];
   for (const sql of statements) {
     try {
@@ -359,6 +393,11 @@ async function migrateExtraColumns(): Promise<void> {
     'ALTER TABLE typing_sessions ADD COLUMN repeat_count INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE typing_sessions ADD COLUMN score_weight REAL NOT NULL DEFAULT 1',
     'ALTER TABLE students ADD COLUMN approved INTEGER NOT NULL DEFAULT 1',
+    `ALTER TABLE students ADD COLUMN practice_days TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE book_reports ADD COLUMN teacher_comment TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE book_reports ADD COLUMN teacher_stamp TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE book_reports ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''`,
+    'ALTER TABLE book_reports ADD COLUMN reviewed_at BIGINT NOT NULL DEFAULT 0',
   ];
   for (const sql of teacherAlters) {
     try {
@@ -379,6 +418,8 @@ async function migrateExtraColumns(): Promise<void> {
       'ALTER TABLE admins ALTER COLUMN last_login_at TYPE BIGINT',
       'ALTER TABLE admin_sessions ALTER COLUMN created_at TYPE BIGINT',
       'ALTER TABLE admin_sessions ALTER COLUMN expires_at TYPE BIGINT',
+      'ALTER TABLE book_reports ALTER COLUMN reviewed_at TYPE BIGINT',
+      'ALTER TABLE class_assignments ALTER COLUMN created_at TYPE BIGINT',
     ];
     for (const sql of timestampAlters) {
       try {
@@ -702,7 +743,7 @@ export async function saveSession(
 ): Promise<TypingSessionResult[]> {
   const existing = await query(
     `SELECT id, repeat_count, score_weight, total_chars, total_strokes, duration_seconds,
-            effort_points, peak_cpm, accuracy
+            effort_points, peak_cpm, accuracy, mistyped_letters
      FROM typing_sessions WHERE student_id = ? AND excerpt_id = ? ORDER BY created_at DESC`,
     [studentId, result.excerptId]
   );
@@ -719,7 +760,22 @@ export async function saveSession(
         accuracy: Number(existing[0].accuracy || 0),
       }
     : null;
+  const mergedMistypes: Record<string, number> = {};
+  if (existing[0]?.mistyped_letters) {
+    try {
+      const prevMap = JSON.parse(String(existing[0].mistyped_letters || '{}'));
+      if (prevMap && typeof prevMap === 'object') {
+        for (const [k, v] of Object.entries(prevMap)) mergedMistypes[k] = Number(v || 0);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  for (const [k, v] of Object.entries(result.mistypedLetters || {})) {
+    mergedMistypes[k] = (mergedMistypes[k] || 0) + Number(v || 0);
+  }
   const totals = accumulateSessionStats(previous, result);
+  const sessionAt = result.timestamp || Date.now();
   const values = [
     result.excerptId,
     result.bookTitle,
@@ -733,9 +789,9 @@ export async function saveSession(
     totals.totalChars,
     totals.totalStrokes,
     totals.durationSeconds,
-    JSON.stringify(result.mistypedLetters || {}),
+    JSON.stringify(mergedMistypes),
     totals.earnedEffortPoints,
-    result.timestamp || Date.now(),
+    sessionAt,
     totals.repeatCount,
     totals.scoreWeight,
   ];
@@ -763,6 +819,18 @@ export async function saveSession(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [keepId, studentId, ...values]
     );
+  }
+  const stuRows = await query('SELECT practice_days FROM students WHERE id = ? LIMIT 1', [studentId]);
+  if (stuRows[0]) {
+    let days: string[] = [];
+    try {
+      const parsed = JSON.parse(String(stuRows[0].practice_days || '[]'));
+      if (Array.isArray(parsed)) days = parsed.map((d) => String(d));
+    } catch {
+      days = [];
+    }
+    const nextDays = Array.from(new Set([...days, toKstDateKey(sessionAt)])).sort().slice(-120);
+    await run('UPDATE students SET practice_days = ? WHERE id = ?', [JSON.stringify(nextDays), studentId]);
   }
   return listSessions(studentId);
 }
@@ -893,6 +961,41 @@ export async function deleteReport(id: string, studentId: string): Promise<BookR
   return listReports(studentId);
 }
 
+export async function saveReportFeedback(
+  reportId: string,
+  feedback: { teacherComment: string; teacherStamp: string; reviewedBy: string },
+  scope?: StaffScope | string
+): Promise<{ success: boolean; message: string; reports?: BookReport[] }> {
+  const rows = await query(
+    `SELECT br.id, s.school_name, s.grade, s.class_num
+     FROM book_reports br
+     JOIN students s ON s.id = br.student_id
+     WHERE br.id = ? LIMIT 1`,
+    [reportId]
+  );
+  if (!rows[0]) {
+    return { success: false, message: '독후감을 찾을 수 없습니다.' };
+  }
+  const scopeObj = typeof scope === 'string' ? { schoolName: scope } : scope || {};
+  if (scopeObj.schoolName && !sameSchool(String(rows[0].school_name), scopeObj.schoolName)) {
+    return { success: false, message: '해당 학교 학생의 독후감만 피드백을 남길 수 있습니다.' };
+  }
+  const comment = String(feedback.teacherComment || '').trim().slice(0, 500);
+  const stamp = String(feedback.teacherStamp || '').trim().slice(0, 30);
+  const hasContent = Boolean(comment || stamp);
+  await run(
+    `UPDATE book_reports
+     SET teacher_comment = ?, teacher_stamp = ?, reviewed_by = ?, reviewed_at = ?
+     WHERE id = ?`,
+    [comment, stamp, hasContent ? String(feedback.reviewedBy || '').trim() : '', hasContent ? Date.now() : 0, reportId]
+  );
+  return {
+    success: true,
+    message: hasContent ? '선생님 피드백과 확인 도장을 저장했습니다.' : '피드백을 지웠습니다.',
+    reports: await listAllReports(200, scope),
+  };
+}
+
 function formatLastActive(timestamp: number): string {
   if (!timestamp) return '등록 완료';
   const diffMs = Date.now() - timestamp;
@@ -912,13 +1015,22 @@ export async function getLeaderboard(filter: {
   grade: number;
   classNum?: number;
   currentStudentId?: string;
+  period?: LeaderboardPeriod;
 }): Promise<StudentRankRecord[]> {
   const schoolName = expandSchoolName(filter.schoolName) || String(filter.schoolName || '').trim();
-  const params: unknown[] = [filter.schoolYear, schoolName, filter.grade];
+  const period = filter.period || 'all';
+  const joinParams: unknown[] = [];
+  let periodJoinSql = '';
+  if (period === 'week' || period === 'month') {
+    const days = period === 'week' ? 7 : 30;
+    periodJoinSql = ' AND ts.created_at >= ? ';
+    joinParams.push(Date.now() - days * 86400_000);
+  }
+  const whereParams: unknown[] = [filter.schoolYear, schoolName, filter.grade];
   let classSql = '';
   if (filter.classNum && filter.classNum > 0) {
     classSql = ' AND s.class_num = ? ';
-    params.push(filter.classNum);
+    whereParams.push(filter.classNum);
   }
   const rows = await query(
     `SELECT
@@ -929,6 +1041,7 @@ export async function getLeaderboard(filter: {
       s.class_num,
       s.student_num,
       s.name,
+      s.practice_days,
       COUNT(ts.id) AS completed_sessions,
       COALESCE(SUM(ts.total_chars * COALESCE(ts.score_weight, 1)), 0) AS total_chars,
       COALESCE(SUM(ts.total_strokes * COALESCE(ts.score_weight, 1)), 0) AS total_strokes,
@@ -938,12 +1051,29 @@ export async function getLeaderboard(filter: {
       COALESCE(AVG(ts.accuracy), 0) AS avg_accuracy,
       COALESCE(MAX(ts.created_at), 0) AS last_session_at
      FROM students s
-     LEFT JOIN typing_sessions ts ON ts.student_id = s.id AND ts.accuracy >= ${RANKING_MIN_ACCURACY}
+     LEFT JOIN typing_sessions ts ON ts.student_id = s.id AND ts.accuracy >= ${RANKING_MIN_ACCURACY} ${periodJoinSql}
      WHERE s.school_year = ? AND s.school_name = ? AND s.grade = ? ${classSql}
-     GROUP BY s.id, s.school_year, s.school_name, s.grade, s.class_num, s.student_num, s.name
+     GROUP BY s.id, s.school_year, s.school_name, s.grade, s.class_num, s.student_num, s.name, s.practice_days
      ORDER BY s.class_num, s.student_num`,
-    params
+    [...joinParams, ...whereParams]
   );
+
+  const sessionDayRows = await query(
+    `SELECT ts.student_id, ts.created_at
+     FROM typing_sessions ts
+     JOIN students s ON s.id = ts.student_id
+     WHERE s.school_year = ? AND s.school_name = ? AND s.grade = ? ${classSql}`,
+    whereParams
+  );
+  const dayMap = new Map<string, string[]>();
+  for (const r of sessionDayRows) {
+    const sid = String(r.student_id);
+    const ts = Number(r.created_at || 0);
+    if (!ts) continue;
+    const list = dayMap.get(sid) || [];
+    list.push(toKstDateKey(ts));
+    dayMap.set(sid, list);
+  }
 
   return rows.map((row) => {
     const totalChars = Number(row.total_chars);
@@ -961,6 +1091,14 @@ export async function getLeaderboard(filter: {
       peakCpm,
     });
     const studentId = String(row.id);
+    let storedDays: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.practice_days || '[]'));
+      if (Array.isArray(parsed)) storedDays = parsed.map((d) => String(d));
+    } catch {
+      storedDays = [];
+    }
+    const streakDays = computeStreakDays([...storedDays, ...(dayMap.get(studentId) || [])]);
     return {
       id: studentId,
       profile: {
@@ -989,6 +1127,7 @@ export async function getLeaderboard(filter: {
         avgAccuracy,
       }),
       lastActive: formatLastActive(Number(row.last_session_at)),
+      streakDays,
     };
   });
 }
@@ -1989,6 +2128,117 @@ export async function unlockSchoolWork(
       sentences,
       fullSentences: sentences,
     },
+  };
+}
+
+function mapAssignment(row: SqlRow): ClassAssignment {
+  return {
+    id: String(row.id),
+    schoolName: String(row.school_name),
+    grade: Number(row.grade || 0),
+    classNum: Number(row.class_num || 0),
+    excerptId: String(row.excerpt_id),
+    bookTitle: String(row.book_title),
+    author: String(row.author || ''),
+    dueDate: String(row.due_date || ''),
+    requireReport: Boolean(Number(row.require_report || 0)),
+    note: String(row.note || ''),
+    teacherUsername: String(row.teacher_username || ''),
+    createdAt: Number(row.created_at || 0),
+  };
+}
+
+export async function listAssignments(filter: {
+  schoolName?: string;
+  grade?: number;
+  classNum?: number;
+  forStudent?: boolean;
+}): Promise<ClassAssignment[]> {
+  const schoolRaw = String(filter.schoolName || '').trim();
+  if (!schoolRaw && filter.forStudent) return [];
+  const variants = schoolRaw ? schoolNameVariants(schoolRaw) : [];
+  let sql = 'SELECT * FROM class_assignments';
+  const params: unknown[] = [];
+  if (variants.length > 0) {
+    sql += ` WHERE school_name IN (${variants.map(() => '?').join(', ')})`;
+    params.push(...variants);
+  }
+  sql += ' ORDER BY created_at DESC';
+  const rows = await query(sql, params);
+  const all = rows.map(mapAssignment);
+  if (!filter.forStudent) return all;
+  const g = Number(filter.grade || 0);
+  const c = Number(filter.classNum || 0);
+  return all.filter(
+    (item) =>
+      (item.grade === 0 || (g > 0 && item.grade === g)) &&
+      (item.classNum === 0 || (c > 0 && item.classNum === c))
+  );
+}
+
+export async function createAssignment(data: {
+  schoolName: string;
+  grade: number;
+  classNum: number;
+  excerptId: string;
+  bookTitle: string;
+  author: string;
+  dueDate?: string;
+  requireReport?: boolean;
+  note?: string;
+  teacherUsername: string;
+}): Promise<{ success: boolean; message: string; assignments?: ClassAssignment[] }> {
+  const schoolName = expandSchoolName(data.schoolName) || String(data.schoolName || '').trim();
+  const excerptId = String(data.excerptId || '').trim();
+  const bookTitle = String(data.bookTitle || '').trim();
+  if (!schoolName) return { success: false, message: '학교명을 입력해주세요.' };
+  if (!excerptId || !bookTitle) return { success: false, message: '과제로 지정할 작품을 선택해주세요.' };
+  const grade = Math.max(0, Math.floor(Number(data.grade || 0)));
+  const classNum = grade > 0 ? Math.max(0, Math.floor(Number(data.classNum || 0))) : 0;
+  const dueDate = String(data.dueDate || '').trim().slice(0, 20);
+  const note = String(data.note || '').trim().slice(0, 200);
+  const id = `asg-${Date.now()}-${randomBytes(3).toString('hex')}`;
+  await run(
+    `INSERT INTO class_assignments (
+      id, school_name, grade, class_num, excerpt_id, book_title, author,
+      due_date, require_report, note, teacher_username, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      schoolName,
+      grade,
+      classNum,
+      excerptId,
+      bookTitle,
+      String(data.author || '').trim(),
+      dueDate,
+      data.requireReport ? 1 : 0,
+      note,
+      String(data.teacherUsername || '').trim(),
+      Date.now(),
+    ]
+  );
+  return {
+    success: true,
+    message: '필사 과제를 등록했습니다.',
+    assignments: await listAssignments({ schoolName }),
+  };
+}
+
+export async function deleteAssignment(
+  id: string,
+  schoolFilter?: string
+): Promise<{ success: boolean; message: string; assignments?: ClassAssignment[] }> {
+  const rows = await query('SELECT school_name FROM class_assignments WHERE id = ? LIMIT 1', [id]);
+  if (!rows[0]) return { success: false, message: '과제를 찾을 수 없습니다.' };
+  if (schoolFilter && !sameSchool(String(rows[0].school_name), schoolFilter)) {
+    return { success: false, message: '해당 학교의 과제만 삭제할 수 있습니다.' };
+  }
+  await run('DELETE FROM class_assignments WHERE id = ?', [id]);
+  return {
+    success: true,
+    message: '필사 과제를 삭제했습니다.',
+    assignments: await listAssignments({ schoolName: schoolFilter }),
   };
 }
 

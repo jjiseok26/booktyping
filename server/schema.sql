@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS students (
   lock_level INTEGER NOT NULL DEFAULT 0,
   locked_until BIGINT NOT NULL DEFAULT 0,
   approved INTEGER NOT NULL DEFAULT 0,
+  practice_days TEXT NOT NULL DEFAULT '[]',
   UNIQUE (school_year, school_name, grade, class_num, student_num)
 );
 
@@ -73,6 +74,10 @@ CREATE TABLE IF NOT EXISTS book_reports (
   content TEXT NOT NULL DEFAULT '',
   personal_takeaway TEXT NOT NULL DEFAULT '',
   paragraph_notes TEXT NOT NULL DEFAULT '[]',
+  teacher_comment TEXT NOT NULL DEFAULT '',
+  teacher_stamp TEXT NOT NULL DEFAULT '',
+  reviewed_by TEXT NOT NULL DEFAULT '',
+  reviewed_at BIGINT NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL
 );
 
@@ -122,4 +127,20 @@ CREATE TABLE IF NOT EXISTS school_works (
   created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_school_works_school ON school_works (school_name, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS class_assignments (
+  id TEXT PRIMARY KEY,
+  school_name TEXT NOT NULL,
+  grade INTEGER NOT NULL DEFAULT 0,
+  class_num INTEGER NOT NULL DEFAULT 0,
+  excerpt_id TEXT NOT NULL,
+  book_title TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  due_date TEXT NOT NULL DEFAULT '',
+  require_report INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  teacher_username TEXT NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assignments_school ON class_assignments (school_name, created_at DESC);
 

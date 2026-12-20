@@ -12,6 +12,7 @@ interface SessionCompletionModalProps {
   onGoToDashboard: () => void;
   onGoToLeaderboard?: () => void;
   onWriteBookReport?: () => void;
+  onStartWeaknessPractice?: () => void;
 }
 
 export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
@@ -23,6 +24,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
   onGoToDashboard,
   onGoToLeaderboard,
   onWriteBookReport,
+  onStartWeaknessPractice,
 }) => {
   useEffect(() => {
     // Fire festive literary confetti
@@ -170,7 +172,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
 
         {/* Mistype Analysis (if any) */}
         {topMistypes.length > 0 && (
-          <div className="bg-stone-800/40 border border-stone-700/40 rounded-xl p-2.5 mb-5 text-xs flex items-center justify-between gap-2">
+          <div className="bg-stone-800/40 border border-stone-700/40 rounded-xl p-2.5 mb-5 text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-stone-400">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
               <span>자주 헛갈린 글자:</span>
@@ -184,6 +186,15 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
                   '{char === ' ' ? '공백' : char}' {count}회
                 </span>
               ))}
+              {onStartWeaknessPractice && (
+                <button
+                  type="button"
+                  onClick={onStartWeaknessPractice}
+                  className="px-2.5 py-0.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold transition-colors"
+                >
+                  오타 집중 복습 →
+                </button>
+              )}
             </div>
           </div>
         )}

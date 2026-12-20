@@ -11,11 +11,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, TypingProgress } from '../types';
+import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, TypingProgress, ClassAssignment } from '../types';
 import { decomposeChar, countTotalStrokes, compareCharAccuracy, normalizeTypingText } from '../utils/hangul';
 import { playKeySound, playCompletionSound } from '../utils/sound';
 import { calculateSessionEffortPoints, clearStoredProgress, getStoredProgress, saveStoredProgress } from '../utils/storage';
 import { getTypingSentences } from '../data/books';
+import { findGlossaryMatches } from '../data/literaryGlossary';
 import { SessionCompletionModal } from './SessionCompletionModal';
 import { saveParagraphNote } from '../utils/paragraphNotes';
 import { apiClearProgress, apiGetProgress, apiSaveProgress } from '../utils/dbClient';
@@ -30,6 +31,11 @@ interface TypingAreaProps {
   studentProfile?: StudentProfile;
   onGoToLeaderboard?: () => void;
   onWriteBookReport?: (book: BookExcerpt, result: TypingSessionResult) => void;
+  onStartWeaknessPractice?: (mistypes?: Record<string, number>) => void;
+  assignments?: ClassAssignment[];
+  completedExcerptIds?: string[];
+  reportedExcerptIds?: string[];
+  onStartAssignment?: (excerptId: string) => void;
   studentId?: string;
 }
 
@@ -43,6 +49,11 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   studentProfile,
   onGoToLeaderboard,
   onWriteBookReport,
+  onStartWeaknessPractice,
+  assignments = [],
+  completedExcerptIds = [],
+  reportedExcerptIds = [],
+  onStartAssignment,
   studentId,
 }) => {
   const activeSentences = useMemo(() => getTypingSentences(book), [book]);
@@ -53,6 +64,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [paragraphPrompt, setParagraphPrompt] = useState<{ from: number; to: number } | null>(null);
   const [paragraphDraft, setParagraphDraft] = useState('');
+  const [openGlossaryTerm, setOpenGlossaryTerm] = useState<string | null>(null);
 
   // Real-time analysis metrics
   const [realtimeCpm, setRealtimeCpm] = useState(0);
@@ -536,9 +548,50 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   const progressPercent = Math.round(
     ((sentenceIndex + userInput.length / Math.max(1, targetSentence.length)) / activeSentences.length) * 100
   );
+  const glossaryMatches = useMemo(() => findGlossaryMatches(targetSentence, 3), [targetSentence]);
 
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6">
+      {/* Teacher Class Assignments Banner */}
+      {assignments.length > 0 && (
+        <div className="mb-2.5 sm:mb-4 bg-amber-50/90 border border-amber-200/90 rounded-2xl p-3 sm:p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+              우리 반 필사 과제 ({assignments.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {assignments.slice(0, 4).map((asg) => {
+              const doneTyping = completedExcerptIds.includes(asg.excerptId);
+              const doneReport = !asg.requireReport || reportedExcerptIds.includes(asg.excerptId);
+              const completed = doneTyping && doneReport;
+              return (
+                <button
+                  key={asg.id}
+                  type="button"
+                  onClick={() => onStartAssignment?.(asg.excerptId)}
+                  className={`text-left px-3 py-1.5 rounded-xl border text-xs transition-all flex items-center gap-2 ${
+                    completed
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-white border-amber-200 hover:border-amber-400 text-stone-800'
+                  }`}
+                >
+                  <span className="font-semibold">{asg.bookTitle}</span>
+                  {asg.dueDate && <span className="text-[11px] font-mono text-stone-500">~{asg.dueDate}</span>}
+                  {asg.requireReport && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">독후감</span>
+                  )}
+                  <span className={`text-[10px] font-bold ${completed ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {completed ? '완료' : doneTyping ? '독후감 대기' : '필사하기 →'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Book Context Header Card */}
       <div className="bg-white rounded-2xl border border-stone-200/90 shadow-sm p-3 sm:p-5 mb-2.5 sm:mb-5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -803,6 +856,36 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
               );
             })}
           </div>
+
+          {glossaryMatches.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-amber-800/75 font-medium">어휘 풀이:</span>
+              {glossaryMatches.map((entry) => {
+                const isOpen = openGlossaryTerm === entry.term;
+                return (
+                  <button
+                    key={entry.term}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setOpenGlossaryTerm(isOpen ? null : entry.term)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
+                      isOpen
+                        ? 'bg-amber-100 border-amber-400 text-amber-950 font-semibold'
+                        : 'bg-amber-50/70 border-amber-200/80 text-amber-900 hover:bg-amber-100/70'
+                    }`}
+                  >
+                    {entry.term}
+                  </button>
+                );
+              })}
+              {openGlossaryTerm && glossaryMatches.some((e) => e.term === openGlossaryTerm) && (
+                <div className="w-full mt-1 px-3 py-2 rounded-xl bg-amber-50/90 border border-amber-200/80 text-xs text-stone-700 leading-relaxed">
+                  <strong className="text-amber-950 mr-1.5">{openGlossaryTerm}</strong>
+                  {glossaryMatches.find((e) => e.term === openGlossaryTerm)?.meaning}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Live Input Field (Clean, responsive, handles Korean IME on desktop & mobile) */}
@@ -1023,6 +1106,15 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
           onGoToLeaderboard={onGoToLeaderboard}
           onWriteBookReport={
             onWriteBookReport ? () => onWriteBookReport(book, completedResult) : undefined
+          }
+          onStartWeaknessPractice={
+            onStartWeaknessPractice && Object.keys(completedResult.mistypedLetters || {}).length > 0
+              ? () => {
+                  const mistypes = completedResult.mistypedLetters;
+                  setCompletedResult(null);
+                  onStartWeaknessPractice(mistypes);
+                }
+              : undefined
           }
         />
       )}

@@ -37,6 +37,7 @@ interface DashboardProps {
   onClearHistory: () => void;
   onDeleteRecord: (id: string) => void;
   onStartTyping: () => void;
+  onStartWeaknessPractice?: () => void;
   onWriteReport?: (record: TypingSessionResult) => void;
 }
 
@@ -46,6 +47,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onClearHistory,
   onDeleteRecord,
   onStartTyping,
+  onStartWeaknessPractice,
   onWriteReport,
 }) => {
   const [filterPeriod, setFilterPeriod] = useState<'all' | 'recent10'>('all');
@@ -550,6 +552,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 )}
               </div>
+
+              {onStartWeaknessPractice && mistypeStats.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onStartWeaknessPractice}
+                  className="mt-4 w-full py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>오타 글자 집중 복습 시작하기</span>
+                </button>
+              )}
 
               <div className="mt-4 pt-4 border-t border-stone-100 text-[11px] text-stone-500 bg-stone-50 p-2.5 rounded-xl">
                 💡 <strong>Tip:</strong> 이중모음(ㅘ, ㅚ, ㅢ)이나 겹받침은 손가락 이동 반경을 줄이면 속도와 정확도가 대폭 향상됩니다.

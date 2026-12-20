@@ -9,7 +9,7 @@ import { BookReportsView } from './components/BookReportsView';
 import { BookReportModal } from './components/BookReportModal';
 import { StudentAuthModal } from './components/StudentAuthModal';
 import { SchoolWorksView } from './components/SchoolWorksView';
-import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, BookReport, StudentAccount } from './types';
+import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, BookReport, StudentAccount, ClassAssignment } from './types';
 import { PUBLIC_DOMAIN_BOOKS, isWorkCompleted } from './data/books';
 import {
   getStoredHistory,
@@ -24,6 +24,8 @@ import {
   setCurrentStudentAccount,
   getStoredStaffBrowse,
   setStoredStaffBrowse,
+  buildWeaknessExcerpt,
+  collectMistypedLetters,
   type StaffBrowseState,
 } from './utils/storage';
 import {
@@ -33,6 +35,7 @@ import {
   apiDeleteSession,
   apiListReports,
   apiListSessions,
+  apiListStudentAssignments,
   apiSaveSession,
   getAdminToken,
   setStudentToken,
@@ -91,6 +94,7 @@ export default function App() {
 
   // Book Reports State
   const [reports, setReports] = useState<BookReport[]>([]);
+  const [assignments, setAssignments] = useState<ClassAssignment[]>([]);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [reportModalData, setReportModalData] = useState<{
     book?: BookExcerpt;
@@ -170,6 +174,38 @@ export default function App() {
   const handleSelectBook = (book: BookExcerpt) => {
     setSelectedBook(book);
     setCurrentView('typing');
+  };
+
+  useEffect(() => {
+    if (!studentProfile.schoolName || staffBrowse) {
+      setAssignments([]);
+      return;
+    }
+    let cancelled = false;
+    void apiListStudentAssignments({
+      schoolName: studentProfile.schoolName,
+      grade: studentProfile.grade,
+      classNum: studentProfile.classNum,
+    })
+      .then((list) => {
+        if (!cancelled) setAssignments(list);
+      })
+      .catch(() => {
+        if (!cancelled) setAssignments([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [studentProfile.schoolName, studentProfile.grade, studentProfile.classNum, staffBrowse]);
+
+  const handleStartWeaknessPractice = (mistypes?: Record<string, number>) => {
+    const source = mistypes && Object.keys(mistypes).length > 0 ? mistypes : collectMistypedLetters(history);
+    const drill = buildWeaknessExcerpt(source, PUBLIC_DOMAIN_BOOKS);
+    if (!drill) {
+      window.alert('복습할 오타 기록이 아직 없습니다. 작품을 필사한 뒤 이용해 주세요.');
+      return;
+    }
+    handleSelectBook(drill);
   };
 
   const handleSaveSession = (result: TypingSessionResult) => {
@@ -399,6 +435,15 @@ export default function App() {
             studentProfile={studentProfile}
             onGoToLeaderboard={() => setCurrentView('leaderboard')}
             onWriteBookReport={(book, result) => handleOpenReportModal(undefined, book, result)}
+            onStartWeaknessPractice={handleStartWeaknessPractice}
+            assignments={assignments}
+            completedExcerptIds={history.map((h) => h.excerptId)}
+            reportedExcerptIds={reports.map((r) => r.excerptId)}
+            onStartAssignment={(excerptId) => {
+              const found = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === excerptId);
+              if (found) handleSelectBook(found);
+              else setCurrentView('school-books');
+            }}
             studentId={staffBrowse ? undefined : currentAccount?.id}
           />
         )}
@@ -407,6 +452,7 @@ export default function App() {
           <BookSelector
             activeExcerptId={selectedBook.id}
             onSelectExcerpt={handleSelectBook}
+            completedExcerptIds={history.map((h) => h.excerptId)}
           />
         )}
 
@@ -465,6 +511,7 @@ export default function App() {
             onClearHistory={handleClearHistory}
             onDeleteRecord={handleDeleteRecord}
             onStartTyping={() => setCurrentView('typing')}
+            onStartWeaknessPractice={() => handleStartWeaknessPractice()}
             reports={reports}
             onWriteReport={(record) => {
               const matchedBook = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === record.excerptId);

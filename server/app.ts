@@ -41,6 +41,10 @@ import {
   updateSchoolWork,
   deleteSchoolWork,
   unlockSchoolWork,
+  saveReportFeedback,
+  listAssignments,
+  createAssignment,
+  deleteAssignment,
   type AdminAccount,
 } from './db';
 import { expandSchoolName, sameSchool } from '../src/utils/schoolName';
@@ -442,6 +446,8 @@ app.get(
     const grade = Number(req.query.grade);
     const classNum = Number(req.query.classNum);
     const currentStudentId = String(req.query.currentStudentId || '');
+    const rawPeriod = String(req.query.period || 'all');
+    const period = rawPeriod === 'week' || rawPeriod === 'month' ? rawPeriod : 'all';
     if (!schoolYear || !schoolName || !grade) {
       res.status(400).json({ success: false, message: '학년도, 학교명, 학년이 필요합니다.' });
       return;
@@ -452,6 +458,7 @@ app.get(
       grade,
       classNum: Number.isFinite(classNum) ? classNum : 0,
       currentStudentId,
+      period,
     });
     const classNums = await listClassNumbers({ schoolYear, schoolName, grade });
     res.json({ success: true, records, classNums });
@@ -727,6 +734,24 @@ app.get(
   })
 );
 
+app.patch(
+  '/api/admin/reports/:id',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const result = await saveReportFeedback(
+      req.params.id,
+      {
+        teacherComment: String(req.body?.teacherComment || ''),
+        teacherStamp: String(req.body?.teacherStamp || ''),
+        reviewedBy: staff.username,
+      },
+      staffScope(staff)
+    );
+    res.status(result.success ? 200 : 400).json(result);
+  })
+);
+
 app.delete(
   '/api/admin/reports/:id',
   asyncRoute(async (req, res) => {
@@ -951,6 +976,61 @@ app.delete(
     }
     const result = await deleteSchoolWork(String(req.query.id || ''), staff.schoolName);
     res.json(result);
+  })
+);
+
+app.get(
+  '/api/assignments',
+  asyncRoute(async (req, res) => {
+    const schoolName = String(req.query.schoolName || '').trim();
+    const grade = Number(req.query.grade || 0);
+    const classNum = Number(req.query.classNum || 0);
+    const forStudent = String(req.query.forStudent || '') === '1';
+    if (!forStudent) {
+      const staff = await requireStaff(req, res);
+      if (!staff) return;
+      const scopeSchool = staff.role === 'admin' ? schoolName : staff.schoolName;
+      res.json({ success: true, assignments: await listAssignments({ schoolName: scopeSchool }) });
+      return;
+    }
+    res.json({
+      success: true,
+      assignments: await listAssignments({ schoolName, grade, classNum, forStudent: true }),
+    });
+  })
+);
+
+app.post(
+  '/api/assignments',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const schoolName = staff.role === 'admin' ? String(req.body?.schoolName || '') : staff.schoolName;
+    const result = await createAssignment({
+      schoolName,
+      grade: Number(req.body?.grade || 0),
+      classNum: Number(req.body?.classNum || 0),
+      excerptId: String(req.body?.excerptId || ''),
+      bookTitle: String(req.body?.bookTitle || ''),
+      author: String(req.body?.author || ''),
+      dueDate: String(req.body?.dueDate || ''),
+      requireReport: Boolean(req.body?.requireReport),
+      note: String(req.body?.note || ''),
+      teacherUsername: staff.username,
+    });
+    res.status(result.success ? 200 : 400).json(result);
+  })
+);
+
+app.delete(
+  '/api/assignments',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const id = String(req.query.id || '');
+    const schoolFilter = staff.role === 'admin' ? undefined : staff.schoolName;
+    const result = await deleteAssignment(id, schoolFilter);
+    res.status(result.success ? 200 : 400).json(result);
   })
 );
 

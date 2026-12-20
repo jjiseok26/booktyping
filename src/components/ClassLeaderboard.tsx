@@ -17,7 +17,7 @@ import {
   GraduationCap,
   LogIn,
 } from 'lucide-react';
-import { StudentProfile, StudentRankRecord, RankSortMode, TypingSessionResult, StudentAccount } from '../types';
+import { StudentProfile, StudentRankRecord, RankSortMode, LeaderboardPeriod, TypingSessionResult, StudentAccount } from '../types';
 import { getClassLeaderboard, sortLeaderboard } from '../utils/storage';
 import { apiGetLeaderboard } from '../utils/dbClient';
 
@@ -44,6 +44,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
 }) => {
   const [selectedClassNum, setSelectedClassNum] = useState<number>(currentProfile.classNum);
   const [sortMode, setSortMode] = useState<RankSortMode>('effort');
+  const [period, setPeriod] = useState<LeaderboardPeriod>('all');
   const [dbRecords, setDbRecords] = useState<StudentRankRecord[] | null>(null);
   const [classNums, setClassNums] = useState<number[]>([currentProfile.classNum]);
 
@@ -62,6 +63,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
         grade: currentProfile.grade,
         classNum: selectedClassNum,
         currentStudentId: currentAccount?.id || currentProfile.accountId,
+        period,
       })
         .then((data) => {
           if (cancelled) return;
@@ -91,12 +93,13 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
     selectedClassNum,
     currentAccount?.id,
     historyStamp,
+    period,
   ]);
 
   // Compute leaderboard records for the active class
   const rawRecords = useMemo(() => {
-    return dbRecords ?? getClassLeaderboard(currentProfile, userHistory, selectedClassNum);
-  }, [currentProfile, userHistory, selectedClassNum, dbRecords]);
+    return dbRecords ?? getClassLeaderboard(currentProfile, userHistory, selectedClassNum, period);
+  }, [currentProfile, userHistory, selectedClassNum, dbRecords, period]);
 
   // Sort according to active mode
   const sortedRecords = useMemo(() => {
@@ -204,8 +207,8 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                     <span className="text-amber-300 font-semibold">우리 반 {currentUserRank}위</span>
                   ) : (
                     '순위 집계 중'
-                  )}{' '}
-                  · 노력점수 {currentUserRecord?.effortScore.toLocaleString()}점
+                  )}
+                  {currentUserRecord && ` · 노력점수 ${currentUserRecord.effortScore.toLocaleString()}점`}
                 </div>
               </div>
             </div>
@@ -364,12 +367,12 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
       </div>
 
       {/* Leaderboard Sorting Tabs */}
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-2 pb-2 border-b border-stone-200">
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-2 pb-2 border-b border-stone-200">
+        <div className="flex items-center gap-2 min-w-0 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           <button
             id="tab-sort-effort"
             onClick={() => setSortMode('effort')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
               sortMode === 'effort'
                 ? 'bg-amber-500 text-stone-950 shadow-sm'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -382,7 +385,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
           <button
             id="tab-sort-volume"
             onClick={() => setSortMode('volume')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
               sortMode === 'volume'
                 ? 'bg-amber-500 text-stone-950 shadow-sm'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -395,7 +398,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
           <button
             id="tab-sort-speed"
             onClick={() => setSortMode('speed')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
               sortMode === 'speed'
                 ? 'bg-amber-500 text-stone-950 shadow-sm'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -408,7 +411,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
           <button
             id="tab-sort-accuracy"
             onClick={() => setSortMode('accuracy')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
               sortMode === 'accuracy'
                 ? 'bg-amber-500 text-stone-950 shadow-sm'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -419,13 +422,70 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="text-xs text-stone-500 font-mono">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <div className="inline-flex items-center rounded-xl bg-stone-100 p-1 border border-stone-200/80">
+            {([
+              ['all', '전체 누적'],
+              ['month', '이번 달'],
+              ['week', '최근 7일'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPeriod(key)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  period === key
+                    ? 'bg-stone-900 text-amber-300 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="text-xs text-stone-500 whitespace-nowrap">
             총 {sortedRecords.length}명의 학생 집계
           </div>
         </div>
       </div>
-      <p className="text-xs text-stone-500 mb-6">정확도 80% 미만 기록은 순위에 반영되지 않습니다.</p>
+      <p className="text-xs text-stone-500 mb-4">정확도 80% 미만 기록은 순위에 반영되지 않습니다.</p>
+
+      {/* Class Joint Literary Marathon Gauge */}
+      {classSummary.studentCount > 0 && (() => {
+        const step = Math.max(10000, classSummary.studentCount * 1500);
+        const goalChars = Math.max(step, Math.ceil((classSummary.totalChars + 1) / step) * step);
+        const pct = Math.min(100, Math.round((classSummary.totalChars / goalChars) * 100));
+        const activeStreakers = rawRecords.filter((r) => (r.streakDays || 0) >= 2).length;
+        return (
+          <div className="bg-gradient-to-r from-amber-50 via-white to-emerald-50/70 border border-amber-200/80 rounded-2xl p-4 sm:p-5 mb-6 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-amber-500 text-stone-950 font-bold shadow-xs">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-stone-900">
+                    우리 반 공동 필사 마라톤 ({period === 'week' ? '최근 7일' : period === 'month' ? '이번 달' : '전체 누적'})
+                  </div>
+                  <div className="text-[11px] text-stone-500">
+                    학급 합산 <strong className="text-amber-700 font-mono">{classSummary.totalChars.toLocaleString()}자</strong> / 목표 {goalChars.toLocaleString()}자
+                    {activeStreakers > 0 && (
+                      <span className="ml-2 text-orange-600 font-semibold">· 🔥 연속 필사 {activeStreakers}명 진행 중</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <span className="text-sm font-bold font-mono text-amber-700">{pct}% 달성</span>
+            </div>
+            <div className="h-2.5 w-full bg-stone-200/80 rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-500 transition-all duration-500"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* When no records exist in this class */}
       {sortedRecords.length === 0 && (
@@ -721,6 +781,14 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                         {record.isCurrentUser && (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold text-[10px]">
                             나
+                          </span>
+                        )}
+                        {(record.streakDays || 0) >= 2 && (
+                          <span
+                            title={`${record.streakDays}일 연속 필사 중`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold"
+                          >
+                            🔥 {record.streakDays}일
                           </span>
                         )}
                       </div>

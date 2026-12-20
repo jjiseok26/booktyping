@@ -1,4 +1,15 @@
-import { TypingSessionResult, TypingSettings, StudentProfile, StudentRankRecord, RankSortMode, BookReport, StudentAccount, TypingProgress } from '../types';
+import {
+  TypingSessionResult,
+  TypingSettings,
+  StudentProfile,
+  StudentRankRecord,
+  RankSortMode,
+  LeaderboardPeriod,
+  BookReport,
+  BookExcerpt,
+  StudentAccount,
+  TypingProgress,
+} from '../types';
 
 const STORAGE_KEYS = {
   HISTORY: 'literary_typing_history_v2',
@@ -33,6 +44,116 @@ export const DEFAULT_SETTINGS: TypingSettings = {
 
 export const RANKING_MIN_ACCURACY = 80;
 export const REPEAT_SCORE_DECAY = 0.7;
+export const WEAKNESS_DRILL_ID = 'weakness-drill';
+
+export function toKstDateKey(timestamp: number): string {
+  const kst = new Date((Number(timestamp) || Date.now()) + 9 * 3600_000);
+  return kst.toISOString().slice(0, 10);
+}
+
+export function computeStreakDays(dateKeys: string[], now = Date.now()): number {
+  const set = new Set(dateKeys.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  if (set.size === 0) return 0;
+  const today = toKstDateKey(now);
+  const yesterday = toKstDateKey(now - 86400_000);
+  let cursorMs = set.has(today) ? now : set.has(yesterday) ? now - 86400_000 : 0;
+  if (!cursorMs) return 0;
+  let streak = 0;
+  while (set.has(toKstDateKey(cursorMs))) {
+    streak++;
+    cursorMs -= 86400_000;
+  }
+  return streak;
+}
+
+export function filterHistoryByPeriod(
+  history: TypingSessionResult[],
+  period: LeaderboardPeriod = 'all',
+  now = Date.now()
+): TypingSessionResult[] {
+  if (period === 'all') return history;
+  const days = period === 'week' ? 7 : 30;
+  const cutoff = now - days * 86400_000;
+  return history.filter((item) => Number(item.timestamp || 0) >= cutoff);
+}
+
+export function collectMistypedLetters(history: TypingSessionResult[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const session of history) {
+    for (const [ch, count] of Object.entries(session.mistypedLetters || {})) {
+      if (!ch || ch === ' ') continue;
+      counts[ch] = (counts[ch] || 0) + Number(count || 0);
+    }
+  }
+  return counts;
+}
+
+export function buildWeaknessExcerpt(
+  mistypedLetters: Record<string, number>,
+  books: BookExcerpt[]
+): BookExcerpt | null {
+  const topEntries = Object.entries(mistypedLetters)
+    .filter(([ch, count]) => ch && ch !== ' ' && count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+  if (topEntries.length === 0) return null;
+
+  const weights = new Map(topEntries);
+  const seen = new Set<string>();
+  const scored: Array<{ sentence: string; score: number }> = [];
+
+  for (const book of books) {
+    if (book.id === WEAKNESS_DRILL_ID) continue;
+    const pool = book.excerptSentences || book.sentences || [];
+    for (const raw of pool) {
+      const sentence = raw.trim();
+      if (sentence.length < 12 || sentence.length > 80 || seen.has(sentence)) continue;
+      seen.add(sentence);
+      let score = 0;
+      let matchedKinds = 0;
+      for (const [ch, weight] of weights) {
+        let hits = 0;
+        for (let i = 0; i < sentence.length; i++) {
+          if (sentence[i] === ch) hits++;
+        }
+        if (hits > 0) {
+          matchedKinds++;
+          score += hits * (weight + 2);
+        }
+      }
+      if (score > 0) {
+        scored.push({ sentence, score: score + matchedKinds * 3 });
+      }
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const sentences = scored.slice(0, 8).map((item) => item.sentence);
+  if (sentences.length === 0) return null;
+
+  const targetSummary = topEntries
+    .slice(0, 5)
+    .map(([ch]) => `'${ch}'`)
+    .join(', ');
+
+  return {
+    id: WEAKNESS_DRILL_ID,
+    bookTitle: '오타 집중 복습 노트',
+    author: '맞춤 추천 구절',
+    authorBio: '최근 필사에서 자주 헛갈린 글자가 포함된 고전 문장 모음입니다.',
+    year: '맞춤 복습',
+    category: '명상과 철학',
+    difficulty: '중급',
+    title: `취약 글자 복습 (${targetSummary})`,
+    description: `자주 틀린 글자(${targetSummary})가 들어 있는 명작 문장 ${sentences.length}개를 골라 집중 연습합니다.`,
+    sourceAttribution: '수록 퍼블릭 도메인 명작 발췌',
+    publicDomainReason: '만료 저작물 문장 발췌 구성',
+    badgeColor: 'bg-rose-50 text-rose-800 border-rose-200',
+    coverGradient: 'from-rose-900 to-stone-900',
+    sentences,
+    excerptSentences: sentences,
+  };
+}
 
 export function rankingSessions(history: TypingSessionResult[]): TypingSessionResult[] {
   return history.filter((item) => Number(item.accuracy) >= RANKING_MIN_ACCURACY);
@@ -645,7 +766,8 @@ export function getTitleBadge(record: {
 export function getClassLeaderboard(
   profile: StudentProfile,
   userHistory: TypingSessionResult[],
-  selectedClassNum?: number
+  selectedClassNum?: number,
+  period: LeaderboardPeriod = 'all'
 ): StudentRankRecord[] {
   const activeClassNum = selectedClassNum ?? profile.classNum;
   const accounts = getStoredStudentAccounts();
@@ -658,7 +780,9 @@ export function getClassLeaderboard(
       (activeClassNum <= 0 || a.classNum === activeClassNum)
   );
 
-  const rankedHistory = rankingSessions(userHistory);
+  const periodHistory = filterHistoryByPeriod(userHistory, period);
+  const rankedHistory = rankingSessions(periodHistory);
+  const userStreakDays = computeStreakDays(userHistory.map((h) => toKstDateKey(h.timestamp)));
   const hasUserSession = Boolean(profile.name && profile.name.trim()) || rankedHistory.length > 0 || userHistory.length > 0;
 
   if (classAccounts.length === 0 && !hasUserSession) {
@@ -712,6 +836,7 @@ export function getClassLeaderboard(
         avgAccuracy,
       }),
         lastActive: rankedHistory.length > 0 ? '방금 전' : '활동 대기',
+      streakDays: userStreakDays,
     });
   }
 
@@ -719,11 +844,11 @@ export function getClassLeaderboard(
     if (profile.accountId && acc.id === profile.accountId) continue;
     if (hasUserSession && acc.studentNum === profile.studentNum) continue;
 
-    const peerHistory = rankingSessions(
-      userHistory.filter(
-        (h) => h.studentProfile?.accountId === acc.id || h.studentProfile?.studentNum === acc.studentNum
-      )
+    const allPeerHistory = userHistory.filter(
+      (h) => h.studentProfile?.accountId === acc.id || h.studentProfile?.studentNum === acc.studentNum
     );
+    const peerHistory = rankingSessions(filterHistoryByPeriod(allPeerHistory, period));
+    const peerStreak = computeStreakDays(allPeerHistory.map((h) => toKstDateKey(h.timestamp)));
     const peerChars = peerHistory.reduce((sum, h) => sum + h.totalChars, 0);
     const peerStrokes = peerHistory.reduce((sum, h) => sum + h.totalStrokes, 0);
     const peerSessions = peerHistory.length;
@@ -771,6 +896,7 @@ export function getClassLeaderboard(
         avgAccuracy: peerAcc,
       }),
       lastActive: peerSessions > 0 ? '기록 있음' : '등록 완료',
+      streakDays: peerStreak,
     });
   }
 
