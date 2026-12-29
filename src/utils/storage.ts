@@ -224,7 +224,7 @@ export type StaffBrowseState = {
   grade: number;
   classNum: number;
   schoolYear?: string;
-  view?: 'typing' | 'books' | 'school-books' | 'dashboard' | 'leaderboard' | 'reports';
+  view?: 'typing' | 'books' | 'school-books' | 'race' | 'dashboard' | 'leaderboard' | 'reports';
 };
 
 export function getStoredStaffBrowse(): StaffBrowseState | null {

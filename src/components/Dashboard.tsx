@@ -206,15 +206,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Top Banner & Action Controls */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-stone-200 mb-8">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-medium mb-2">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>타자 속도 및 정확도 정밀 통계 분석</span>
-          </div>
-          <h1 className="font-batang text-3xl sm:text-4xl font-bold text-stone-900 tracking-tight">
-            나의 문학 필사 대시보드
+          <h1 className="font-batang text-2xl sm:text-3xl font-bold text-stone-900">
+            내 필사 통계
           </h1>
           <p className="mt-1.5 text-stone-600 text-sm sm:text-base leading-relaxed">
-            필사 세션마다 실시간으로 기록된 분당 타수(CPM), 정확도 변화, 취약 글자들을 분석하여 타자 역량 성장을 시각화합니다.
+            완주한 작품의 타수와 정확도, 자주 틀린 글자를 볼 수 있습니다.
           </p>
         </div>
 
@@ -261,7 +257,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="text-2xl sm:text-3xl font-bold font-mono text-stone-900">
             {stats.avgCpm}
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">타/분 (CPM)</div>
+          <div className="text-xs text-stone-500 mt-1">타/분</div>
         </div>
 
         {/* Peak CPM */}
@@ -273,7 +269,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="text-2xl sm:text-3xl font-bold font-mono text-sky-600">
             {stats.peakCpm}
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">역대 최고 순간 속도</div>
+          <div className="text-xs text-stone-500 mt-1">타/분</div>
         </div>
 
         {/* Avg Accuracy */}
@@ -285,8 +281,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="text-2xl sm:text-3xl font-bold font-mono text-emerald-600">
             {stats.avgAccuracy}%
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">
-            {stats.avgAccuracy >= 95 ? '매우 우수한 안정성' : '집중 연습 권장'}
+          <div className="text-xs text-stone-500 mt-1">
+            {stats.avgAccuracy >= 95 ? '아주 좋아요' : history.length ? '천천히 정확하게' : '아직 기록 없음'}
           </div>
         </div>
 
@@ -299,7 +295,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="text-2xl sm:text-3xl font-bold font-mono text-indigo-600">
             {stats.totalChars.toLocaleString()}
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">문학 본문 글자 수</div>
+          
         </div>
 
         {/* Total Practice Time */}
@@ -311,19 +307,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="text-xl sm:text-2xl font-bold font-mono text-stone-800">
             {formatDuration(stats.totalSeconds)}
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">순수 타건 집중 시간</div>
+          
         </div>
 
         {/* Completed Excerpts */}
         <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
           <div className="flex items-center gap-1.5 text-xs text-stone-500 mb-1">
             <BookOpen className="w-4 h-4 text-amber-600" />
-            <span className="font-medium">완주한 세션</span>
+            <span className="font-medium">완주한 작품</span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-amber-700">
             {stats.completedCount}
           </div>
-          <div className="text-[11px] text-stone-400 mt-1">작품 완주 기록</div>
+          
         </div>
       </div>
 
@@ -354,7 +350,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div>
                   <h3 className="font-batang text-lg font-bold text-stone-900 flex items-center gap-2">
                     <Zap className="w-4 h-4 text-amber-500" />
-                    타자 속도(CPM) 변화 추이
+                    타자 속도 변화 (타/분)
                   </h3>
                   <p className="text-xs text-stone-500 mt-0.5">
                     회차별 평균 타수 및 최고 순간 타수 변화
@@ -543,7 +539,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <span className="font-mono text-stone-500 text-[11px] w-8 text-right">
+                          <span className="font-mono text-stone-500 text-xs w-8 text-right">
                             {item.count}회
                           </span>
                         </div>
@@ -564,7 +560,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </button>
               )}
 
-              <div className="mt-4 pt-4 border-t border-stone-100 text-[11px] text-stone-500 bg-stone-50 p-2.5 rounded-xl">
+              <div className="mt-4 pt-4 border-t border-stone-100 text-xs text-stone-500 bg-stone-50 p-2.5 rounded-xl">
                 💡 <strong>Tip:</strong> 이중모음(ㅘ, ㅚ, ㅢ)이나 겹받침은 손가락 이동 반경을 줄이면 속도와 정확도가 대폭 향상됩니다.
               </div>
             </div>
@@ -605,12 +601,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                     return (
                       <tr key={record.id} className="hover:bg-stone-50/80 transition-colors">
-                        <td className="py-3 px-3 font-mono text-stone-500 text-[11px] whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono text-stone-500 text-xs whitespace-nowrap">
                           {formattedDate}
                         </td>
                         <td className="py-3 px-3 font-medium text-stone-900">
                           <span className="font-batang font-bold">{record.excerptTitle}</span>
-                          <span className="block text-[11px] text-stone-400 font-normal">《{record.bookTitle}》</span>
+                          <span className="block text-xs text-stone-500 font-normal">《{record.bookTitle}》</span>
                         </td>
                         <td className="py-3 px-3 text-stone-600">{record.author}</td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-amber-700 text-sm">
@@ -621,7 +617,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </td>
                         <td className="py-3 px-3 text-right font-mono">
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                            className={`px-1.5 py-0.5 rounded text-xs font-semibold ${
                               record.accuracy >= 95
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -636,14 +632,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <td className="py-3 px-3 text-right font-mono text-stone-600">
                           {record.totalChars}자
                         </td>
-                        <td className="py-3 px-3 text-right font-mono text-stone-500 text-[11px]">
+                        <td className="py-3 px-3 text-right font-mono text-stone-500 text-xs">
                           {record.durationSeconds}초
                         </td>
                         <td className="py-3 px-3 text-center">
                           {onWriteReport && (
                             <button
                               onClick={() => onWriteReport(record)}
-                              className="px-2 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 border border-amber-400/40 text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                              className="px-2 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 border border-amber-400/40 text-xs font-medium inline-flex items-center gap-1 transition-colors"
                               title={
                                 reports?.some((item) => item.excerptId === record.excerptId)
                                   ? '이 작품의 독후감을 수정합니다'

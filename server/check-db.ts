@@ -35,6 +35,7 @@ import {
   listTeachers,
   downloadSchoolWorkText,
 } from './db';
+import { createRaceRoom, deleteRaceRoom, getRaceState, listRaceRooms, startRaceRound, stopRaceRound, syncRace } from './race';
 import { rowsToTeachers } from '../src/utils/teacherWorkbook';
 import { readStaffToken, readStudentToken, signStudentToken } from './adminAuth.js';
 import { isSealed, open, seal } from './crypto.js';
@@ -656,6 +657,62 @@ async function main() {
   if (!reopened.success || reopened.book?.sentences.join('\n') !== '고친 문장입니다.') {
     throw new Error('school work text was not updated');
   }
+  const host = (await loginTeacher('gaon-admin', 'pass1234')).admin;
+  const outsider = (await loginTeacher('geumgu-homeroom', 'class5678')).admin;
+  if (!host || !outsider) throw new Error('race teachers should log in');
+  const racer = login.account.id;
+  const rival = lockStudent.account.id;
+  const madeRoom = await createRaceRoom(host, '국어 시간');
+  if (madeRoom.success === false) throw new Error(madeRoom.message);
+  const raceId = madeRoom.room.id;
+  if ((await listRaceRooms('가온중')).length !== 1 || (await listRaceRooms('금구중')).length !== 0) {
+    throw new Error('race rooms should be visible only inside the school');
+  }
+  if ((await getRaceState(raceId, outsider)).success) throw new Error('another school should not manage the race');
+  if ((await startRaceRound(raceId, host, '가나다', 4)).success) throw new Error('too short time limit should fail');
+  const round1 = await startRaceRound(raceId, host, '가나다 라마바', 30);
+  if (round1.success === false || round1.room.endsAt - round1.room.startedAt !== 30_000) {
+    throw new Error('race time limit was not applied');
+  }
+  if ((await startRaceRound(raceId, host, '또', 30)).success) throw new Error('a running race should not restart');
+  const realNow = Date.now;
+  try {
+    const at = (ms: number) => {
+      Date.now = () => round1.room.startedAt + ms;
+    };
+    const send = async (id: string, typed: string, round = 1) => {
+      const result = await syncRace(id, raceId, { round, typed });
+      if (result.success === false) throw new Error(result.message);
+      return result;
+    };
+    at(-1000);
+    if ((await send(racer, '가나다')).me?.typed) throw new Error('typing before the start should be ignored');
+    at(5000);
+    await send(rival, '가나다');
+    at(6000);
+    if ((await send(racer, '가나다')).entries[0].studentId !== rival) throw new Error('equal strokes: earlier one leads');
+    if ((await send(racer, '가나다 라', 9)).me?.typed !== '가나다') throw new Error('stale round should be ignored');
+    at(9000);
+    const finished = await send(racer, '가나다 라마바');
+    if (!finished.me?.done || finished.entries[0].studentId !== racer || finished.entries[0].elapsedMs !== 9000) {
+      throw new Error('finished racer should lead with the server time');
+    }
+    at(34_000);
+    if ((await send(rival, '가나다 라마바')).me?.done) throw new Error('typing after the deadline should be ignored');
+    const round2 = await startRaceRound(raceId, host, '새 문장', 10);
+    if (round2.success === false || round2.entries.some((entry) => entry.strokes || entry.done)) {
+      throw new Error('a new round should reset the ranking');
+    }
+    const stopped = await stopRaceRound(raceId, host);
+    if (stopped.success === false || stopped.room.endsAt > Date.now()) throw new Error('race should stop early');
+    at(40_000);
+    if ((await send(racer, '새 문장', 2)).me?.typed) throw new Error('a cancelled round should not accept typing');
+  } finally {
+    Date.now = realNow;
+  }
+  await deleteRaceRoom(raceId, host);
+  if ((await syncRace(racer, raceId, {})).success) throw new Error('closed race room should be gone');
+
   const noTeacherDump = await listTeachers();
   if (noTeacherDump.length !== 0) throw new Error('teacher list should stay empty until search filters are set');
   const byUsernameOnly = await listTeachers(undefined, { username: 'geumgu-homeroom' });

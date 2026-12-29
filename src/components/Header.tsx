@@ -18,10 +18,11 @@ import {
   Menu,
   X,
   KeyRound,
+  Swords,
 } from 'lucide-react';
 import { FontFamily, FontSize, SoundType, TypingSettings, StudentProfile, StudentAccount } from '../types';
 
-type AppView = 'typing' | 'books' | 'school-books' | 'dashboard' | 'leaderboard' | 'reports';
+type AppView = 'typing' | 'books' | 'school-books' | 'race' | 'dashboard' | 'leaderboard' | 'reports';
 
 interface HeaderProps {
   currentView: AppView;
@@ -42,9 +43,17 @@ const NAV_ITEMS: Array<{ id: AppView; label: string; Icon: typeof Keyboard }> = 
   { id: 'typing', label: '타자 필사', Icon: Keyboard },
   { id: 'books', label: '작품 서재', Icon: BookOpen },
   { id: 'school-books', label: '학교 작품', Icon: KeyRound },
+  { id: 'race', label: '실시간 대결', Icon: Swords },
   { id: 'leaderboard', label: '반별 순위표', Icon: Trophy },
   { id: 'reports', label: '독서기록장', Icon: FileText },
   { id: 'dashboard', label: '통계', Icon: BarChart3 },
+];
+
+const TAB_ITEMS: Array<{ id: AppView; label: string; Icon: typeof Keyboard }> = [
+  { id: 'typing', label: '필사', Icon: Keyboard },
+  { id: 'books', label: '서재', Icon: BookOpen },
+  { id: 'race', label: '대결', Icon: Swords },
+  { id: 'leaderboard', label: '순위', Icon: Trophy },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -73,24 +82,17 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <div className="md:hidden sticky top-0 z-30 bg-stone-900 text-stone-100 border-b border-stone-800 px-3 h-14 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className="p-2 rounded-lg bg-stone-800 border border-stone-700"
-          aria-label="메뉴 열기"
-        >
-          <Menu className="w-4 h-4" />
-        </button>
-        <button type="button" onClick={() => goTo('typing')} className="font-batang font-bold">
+        <button type="button" onClick={() => goTo('typing')} className="font-batang font-bold text-lg flex items-center gap-2">
+          <BookOpen className="w-5 h-5 text-amber-300" />
           문학 타자연습
         </button>
         {currentAccount ? (
-          <span className="text-xs text-amber-300 truncate max-w-[88px]">{currentAccount.name}</span>
+          <span className="text-sm text-amber-300 truncate max-w-[8rem]">{currentAccount.name}</span>
         ) : onOpenAuthModal ? (
           <button
             type="button"
             onClick={() => onOpenAuthModal('login')}
-            className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 text-xs font-bold"
+            className="px-3.5 py-2 rounded-lg bg-amber-500 text-stone-950 text-sm font-bold"
           >
             로그인
           </button>
@@ -98,6 +100,37 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="w-8" />
         )}
       </div>
+
+      <nav
+        aria-label="주요 메뉴"
+        className="mobile-tabbar md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 bg-white border-t border-stone-200 pb-[env(safe-area-inset-bottom)]"
+      >
+        {TAB_ITEMS.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => goTo(id)}
+            aria-current={currentView === id ? 'page' : undefined}
+            className={`flex flex-col items-center gap-0.5 py-2 text-xs ${
+              currentView === id ? 'text-amber-800 font-bold' : 'text-stone-600'
+            }`}
+          >
+            <Icon className="w-5 h-5" />
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-expanded={mobileOpen}
+          className={`flex flex-col items-center gap-0.5 py-2 text-xs ${
+            TAB_ITEMS.some((item) => item.id === currentView) ? 'text-stone-600' : 'text-amber-800 font-bold'
+          }`}
+        >
+          <Menu className="w-5 h-5" />
+          더보기
+        </button>
+      </nav>
 
       {mobileOpen && (
         <button
@@ -122,14 +155,14 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
                 <div>
                   <p className="font-batang text-base font-bold tracking-tight">문학 타자연습</p>
-                  <p className="text-[11px] text-amber-300">공개명작</p>
+                  <p className="text-xs text-amber-300">공개명작</p>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] text-stone-400 leading-relaxed">
+              <p className="mt-2 text-xs text-stone-400 leading-relaxed">
                 {activeBookTitle ? `${activeBookTitle} · ${activeExcerptTitle}` : '고전 명작을 필사하며 기르는 손끝의 감각'}
               </p>
             </button>
-            <button type="button" className="md:hidden p-1 text-stone-400" onClick={() => setMobileOpen(false)}>
+            <button type="button" aria-label="메뉴 닫기" className="md:hidden p-2 text-stone-300" onClick={() => setMobileOpen(false)}>
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -141,6 +174,7 @@ export const Header: React.FC<HeaderProps> = ({
               key={id}
               id={`nav-btn-${id}`}
               onClick={() => goTo(id)}
+              aria-current={currentView === id ? 'page' : undefined}
               className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                 currentView === id
                   ? 'bg-amber-500 text-stone-950 shadow-sm font-semibold'
@@ -164,12 +198,12 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-750 border border-stone-700 text-stone-200 text-xs"
               >
-                <div className="w-7 h-7 rounded-full bg-amber-500 text-stone-950 font-bold flex items-center justify-center text-[11px]">
+                <div className="w-7 h-7 rounded-full bg-amber-500 text-stone-950 font-bold flex items-center justify-center text-xs">
                   {currentAccount.name.charAt(0)}
                 </div>
                 <div className="min-w-0 flex-1 text-left">
                   <p className="font-semibold text-stone-100 truncate">{currentAccount.name}</p>
-                  <p className="text-[11px] text-amber-300 font-mono">
+                  <p className="text-xs text-amber-300 font-mono">
                     {currentAccount.grade}-{currentAccount.classNum}반 {currentAccount.studentNum}번
                   </p>
                 </div>
@@ -185,17 +219,17 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="font-bold text-stone-100 truncate flex items-center gap-1.5">
                         <span>{currentAccount.name} 학생</span>
-                        <span className="text-[9px] px-1.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        <span className="text-xs px-1.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                           로그인됨
                         </span>
                       </div>
-                      <div className="text-[11px] text-stone-400 truncate">
+                      <div className="text-xs text-stone-400 truncate">
                         {currentAccount.schoolYear} {currentAccount.schoolName}
                       </div>
                     </div>
                   </div>
 
-                  <div className="my-2.5 p-2 rounded-xl bg-stone-900/60 border border-stone-700/60 text-[11px] space-y-1">
+                  <div className="my-2.5 p-2 rounded-xl bg-stone-900/60 border border-stone-700/60 text-xs space-y-1">
                     <div className="text-stone-400 font-medium flex items-center gap-1">
                       <School className="w-3.5 h-3.5 text-amber-400" />
                       <span>소속 학급 정보</span>
@@ -262,7 +296,8 @@ export const Header: React.FC<HeaderProps> = ({
                 const nextType: SoundType = settings.soundType === 'off' ? 'typewriter' : 'off';
                 onUpdateSettings({ soundType: nextType });
               }}
-              title={settings.soundType === 'off' ? '타자 소리 켜기' : `타자음: ${settings.soundType}`}
+              title={settings.soundType === 'off' ? '타자 소리 켜기' : '타자 소리 끄기'}
+              aria-label={settings.soundType === 'off' ? '타자 소리 켜기' : '타자 소리 끄기'}
               className={`p-2 rounded-lg border transition-colors ${
                 settings.soundType !== 'off'
                   ? 'bg-stone-800 border-amber-500/40 text-amber-300'
@@ -329,7 +364,7 @@ export const Header: React.FC<HeaderProps> = ({
                               : 'bg-stone-900/50 border-stone-700 text-stone-300 hover:border-stone-600'
                           }`}
                         >
-                          {size.toUpperCase()}
+                          {{ sm: '작게', md: '보통', lg: '크게', xl: '더 크게' }[size]}
                         </button>
                       ))}
                     </div>
@@ -347,7 +382,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <button
                           key={item.id}
                           onClick={() => onUpdateSettings({ soundType: item.id as SoundType })}
-                          className={`py-1 px-1.5 rounded text-[11px] text-center border ${
+                          className={`py-1 px-1.5 rounded text-xs text-center border ${
                             settings.soundType === item.id
                               ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
                               : 'bg-stone-900/50 border-stone-700 text-stone-400 hover:border-stone-600'

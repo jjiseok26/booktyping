@@ -1,24 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import {
-  X,
-  GraduationCap,
-  School,
-  User,
-  Hash,
-  Calendar,
-  KeyRound,
-  Check,
-  AlertCircle,
-  Users,
-  LogIn,
-  UserPlus,
-  ShieldCheck,
-  LogOut,
-  Info,
-} from 'lucide-react';
+import { X, Check, AlertCircle, LogIn, UserPlus, LogOut } from 'lucide-react';
 import { StudentAccount } from '../types';
 import { apiListSchools, apiLoginStudent, apiRegisterStudent } from '../utils/dbClient';
 import { expandSchoolName } from '../utils/schoolName';
+import { getStoredStudentProfile } from '../utils/storage';
 import { SchoolNameField } from './SchoolNameField';
 
 interface StudentAuthModalProps {
@@ -31,6 +16,10 @@ interface StudentAuthModalProps {
 }
 
 const SCHOOL_YEAR_OPTIONS = ['2026학년도', '2027학년도', '2028학년도', '2029학년도', '2030학년도'];
+// 휴대폰에서 16px보다 작으면 입력할 때 화면이 확대됩니다.
+const FIELD =
+  'w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-600 text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-amber-400 text-base sm:text-sm';
+const LABEL = 'block text-sm font-medium text-stone-200 mb-1';
 
 export const StudentAuthModal: React.FC<StudentAuthModalProps> = ({
   isOpen,
@@ -41,437 +30,237 @@ export const StudentAuthModal: React.FC<StudentAuthModalProps> = ({
   initialMode = 'login',
 }) => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>(initialMode);
-
-  // Form states
-  const [schoolYear, setSchoolYear] = useState<string>('2026학년도');
-  const [schoolName, setSchoolName] = useState<string>('');
-  const [grade, setGrade] = useState<number>(1);
-  const [classNum, setClassNum] = useState<number>(1);
-  const [studentNum, setStudentNum] = useState<number>(1);
-  const [name, setName] = useState<string>('');
+  const [schoolYear, setSchoolYear] = useState('2026학년도');
+  const [schoolName, setSchoolName] = useState('');
+  const [grade, setGrade] = useState('');
+  const [classNum, setClassNum] = useState('');
+  const [studentNum, setStudentNum] = useState('');
+  const [name, setName] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [registeredSchools, setRegisteredSchools] = useState<string[]>([]);
+
+  const switchTab = (tab: 'login' | 'register') => {
+    setActiveTab(tab);
+    setError(null);
+    setSuccessMessage(null);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
-    setError(null);
-    setSuccessMessage(null);
+    switchTab(initialMode);
+    setSubmitting(false);
     void apiListSchools().then(setRegisteredSchools);
-
-    if (currentAccount) {
-      setSchoolYear(currentAccount.schoolYear || '2026학년도');
-      setSchoolName(currentAccount.schoolName || '');
-      setGrade(currentAccount.grade || 1);
-      setClassNum(currentAccount.classNum || 1);
-      setStudentNum(currentAccount.studentNum || 1);
-      setName(currentAccount.name || '');
-    } else {
-      setSchoolYear('2026학년도');
-      setSchoolName('');
-      setGrade(1);
-      setClassNum(1);
-      setStudentNum(1);
-      setName('');
-    }
-  }, [isOpen, currentAccount]);
+    // 같은 기기에서 다시 로그인할 때 학교와 반은 채워 두고, 번호와 이름(암호)은 비워 둡니다.
+    const last = getStoredStudentProfile();
+    setSchoolYear(last.schoolYear || '2026학년도');
+    setSchoolName(last.schoolName);
+    setGrade(last.schoolName ? String(last.grade || '') : '');
+    setClassNum(last.schoolName ? String(last.classNum || '') : '');
+    setStudentNum('');
+    setName('');
+  }, [isOpen, initialMode]);
 
   useEffect(() => {
-    setActiveTab(initialMode);
-    setError(null);
-    setSuccessMessage(null);
-  }, [initialMode, isOpen]);
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const isLogin = activeTab === 'login';
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     setSuccessMessage(null);
 
-    const trimmedSchool = expandSchoolName(schoolName);
-    const trimmedName = name.trim();
-    if (trimmedSchool !== schoolName) setSchoolName(trimmedSchool);
-
-    if (!trimmedSchool) {
-      setError('학교명을 입력해주세요.');
-      return;
-    }
-    if (!trimmedName) {
-      setError('학생 성명을 입력해주세요. (성명이 로그인 암호 역할을 합니다)');
-      return;
-    }
-    if (grade < 1 || grade > 6) {
-      setError('학년을 1~6학년 범위에서 입력해주세요.');
-      return;
-    }
-    if (classNum < 1 || classNum > 30) {
-      setError('반을 1~30반 범위에서 입력해주세요.');
-      return;
-    }
-    if (studentNum < 1 || studentNum > 60) {
-      setError('번호를 1~60번 범위에서 입력해주세요.');
-      return;
-    }
-
-    const res = await apiRegisterStudent({
+    const payload = {
       schoolYear,
-      schoolName: trimmedSchool,
-      grade,
-      classNum,
-      studentNum,
-      name: trimmedName,
-    });
+      schoolName: expandSchoolName(schoolName),
+      grade: Number(grade),
+      classNum: Number(classNum),
+      studentNum: Number(studentNum),
+      name: name.trim(),
+    };
+    if (payload.schoolName !== schoolName) setSchoolName(payload.schoolName);
 
-    if (!res.success) {
-      setError(res.message);
-      return;
-    }
+    if (!payload.schoolName) return setError('학교 이름을 입력해 주세요.');
+    if (payload.grade < 1 || payload.grade > 6) return setError('학년은 1~6 사이로 입력해 주세요.');
+    if (payload.classNum < 1 || payload.classNum > 30) return setError('반은 1~30 사이로 입력해 주세요.');
+    if (payload.studentNum < 1 || payload.studentNum > 60) return setError('번호는 1~60 사이로 입력해 주세요.');
+    if (!payload.name) return setError('이름을 입력해 주세요.');
 
-    setSuccessMessage(res.message);
-    setActiveTab('login');
-  };
-
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccessMessage(null);
-
-    const trimmedSchool = expandSchoolName(schoolName);
-    const trimmedName = name.trim();
-    if (trimmedSchool !== schoolName) setSchoolName(trimmedSchool);
-
-    if (!trimmedSchool) {
-      setError('학교명을 입력해주세요.');
-      return;
-    }
-    if (!trimmedName) {
-      setError('학생 성명(암호)을 입력해주세요.');
-      return;
-    }
-    if (grade < 1 || classNum < 1 || studentNum < 1) {
-      setError('학년, 반, 번호를 올바르게 입력해주세요.');
-      return;
-    }
-
-    const res = await apiLoginStudent({
-      schoolYear,
-      schoolName: trimmedSchool,
-      grade,
-      classNum,
-      studentNum,
-      name: trimmedName,
-    });
-
-    if (!res.success) {
-      setError(res.message);
-      return;
-    }
-
-    setSuccessMessage(res.message);
-    if (res.account) {
-      setTimeout(() => {
-        onLoginSuccess(res.account!);
+    setSubmitting(true);
+    try {
+      if (isLogin) {
+        const res = await apiLoginStudent(payload);
+        if (!res.success || !res.account) return setError(res.message);
+        onLoginSuccess(res.account);
         onClose();
-      }, 500);
+      } else {
+        const res = await apiRegisterStudent(payload);
+        if (!res.success) return setError(res.message);
+        setActiveTab('login');
+        setSuccessMessage(res.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    } finally {
+      setSubmitting(false);
     }
   };
+
+  const numberFields = [
+    { label: '학년', value: grade, set: setGrade, placeholder: '2', max: 1 },
+    { label: '반', value: classNum, set: setClassNum, placeholder: '3', max: 2 },
+    { label: '번호', value: studentNum, set: setStudentNum, placeholder: '15', max: 2 },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-stone-950/80 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="bg-stone-900 border border-stone-800 rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl text-stone-100 relative my-6 overflow-visible">
-        {/* Ambient background glow */}
-        <div className="absolute top-0 right-0 -mr-20 -mt-20 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-stone-800">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center shadow-inner">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-bold text-stone-100 flex items-center gap-2">
-                <span>학생 계정 인증</span>
-                {currentAccount && (
-                  <span className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    로그인 중
-                  </span>
-                )}
-              </h3>
-              <p className="text-xs text-stone-400">
-                학교명·학년·반·번호와 성명(암호)으로 로그인
-              </p>
-            </div>
-          </div>
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-stone-950/80 backdrop-blur-sm overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="student-auth-title"
+        className="bg-stone-900 border border-stone-700 rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl text-stone-100 my-auto"
+      >
+        <div className="flex items-center justify-between">
+          <h2 id="student-auth-title" className="text-xl font-bold">
+            {isLogin ? '학생 로그인' : '학생 회원가입'}
+          </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-100 hover:bg-stone-800 transition-colors"
+            aria-label="닫기"
+            className="p-2 -mr-2 rounded-lg text-stone-300 hover:text-white hover:bg-stone-800"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Currently Logged In Banner */}
         {currentAccount && (
-          <div className="mt-4 p-3.5 rounded-2xl bg-stone-800/80 border border-stone-700/80 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 font-bold flex items-center justify-center text-sm shadow">
-                {currentAccount.name.charAt(0)}
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-stone-100 flex items-center gap-2">
-                  <span>{currentAccount.name}</span>
-                  <span className="text-[11px] text-amber-300 font-mono">
-                    {currentAccount.grade}학년 {currentAccount.classNum}반 {currentAccount.studentNum}번
-                  </span>
-                </div>
-                <div className="text-[11px] text-stone-400 truncate">
-                  {currentAccount.schoolYear} {currentAccount.schoolName}
-                </div>
-              </div>
-            </div>
+          <div className="mt-3 p-3 rounded-2xl bg-stone-800 flex items-center justify-between gap-3 text-sm">
+            <span className="min-w-0 truncate">
+              <strong>{currentAccount.name}</strong> 학생으로 로그인되어 있습니다.
+            </span>
             <button
+              type="button"
               onClick={onLogout}
-              className="px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-rose-500/20 text-stone-400 hover:text-rose-300 border border-stone-700 hover:border-rose-500/30 text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-600 text-stone-200 hover:text-white"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>로그아웃</span>
+              <LogOut className="w-4 h-4" />
+              로그아웃
             </button>
           </div>
         )}
 
-        {/* 2 Tab Selector: Login vs Register */}
-        <div className="mt-4 grid grid-cols-2 p-1 rounded-2xl bg-stone-950/70 border border-stone-800 text-xs font-semibold">
-          <button
-            id="tab-student-login"
-            type="button"
-            onClick={() => {
-              setActiveTab('login');
-              setError(null);
-              setSuccessMessage(null);
-            }}
-            className={`py-2 px-2 rounded-xl flex items-center justify-center gap-1.5 transition-all text-center ${
-              activeTab === 'login'
-                ? 'bg-amber-500 text-stone-950 font-bold shadow'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <LogIn className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">학생 로그인</span>
-          </button>
-          <button
-            id="tab-student-register"
-            type="button"
-            onClick={() => {
-              setActiveTab('register');
-              setError(null);
-              setSuccessMessage(null);
-            }}
-            className={`py-2 px-2 rounded-xl flex items-center justify-center gap-1.5 transition-all text-center ${
-              activeTab === 'register'
-                ? 'bg-amber-500 text-stone-950 font-bold shadow'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">신규 회원가입</span>
-          </button>
+        <div className="mt-4 grid grid-cols-2 p-1 rounded-2xl bg-stone-950 text-sm font-semibold">
+          {(['login', 'register'] as const).map((tab) => (
+            <button
+              key={tab}
+              id={`tab-student-${tab}`}
+              type="button"
+              aria-pressed={activeTab === tab}
+              onClick={() => switchTab(tab)}
+              className={`py-2.5 rounded-xl ${
+                activeTab === tab ? 'bg-amber-500 text-stone-950 font-bold' : 'text-stone-300 hover:text-white'
+              }`}
+            >
+              {tab === 'login' ? '로그인' : '처음이에요 (가입)'}
+            </button>
+          ))}
         </div>
 
-        {/* Feature Explanatory Banner */}
-        <div className="mt-3.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200/90 text-[11px] flex items-center gap-2">
-          <Info className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            {activeTab === 'register' && '성명이 암호입니다. 가입 신청 후 담임선생님 또는 관리자가 승인해야 로그인할 수 있습니다.'}
-            {activeTab === 'login' && '학교/학년/반/번호와 가입 시 등록했던 본인 성명(암호)을 입력해주세요.'}
-          </span>
-        </div>
-
-        {/* Error and Success Alerts */}
-        {error && (
-          <div className="mt-3.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>{error}</div>
-          </div>
-        )}
-        {successMessage && (
-          <div className="mt-3.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-start gap-2">
-            <Check className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>{successMessage}</div>
-          </div>
-        )}
-
-        {/* Form Body for Login and Register */}
-        {(activeTab === 'login' || activeTab === 'register') && (
-          <form
-            onSubmit={activeTab === 'login' ? handleLoginSubmit : handleRegisterSubmit}
-            className="mt-4 space-y-3.5 text-xs"
-          >
-            {/* Row 1: School Year & School Name */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                  <span>학년도</span>
-                </label>
-                <select
-                  value={schoolYear}
-                  onChange={(e) => setSchoolYear(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400 text-xs"
-                >
-                  {SCHOOL_YEAR_OPTIONS.map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center gap-1.5">
-                  <School className="w-3.5 h-3.5 text-amber-400" />
-                  <span>학교명</span>
-                </label>
-                <SchoolNameField
-                  value={schoolName}
-                  onChange={setSchoolName}
-                  schools={registeredSchools}
-                  placeholder="예: 가온중학교, 한빛초등학교"
-                  inputClassName="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400 text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Grade, Class, Student Number */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center gap-1">
-                  <GraduationCap className="w-3.5 h-3.5 text-amber-400" />
-                  <span>학년</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={1}
-                    max={6}
-                    value={grade}
-                    onChange={(e) => setGrade(parseInt(e.target.value) || 1)}
-                    className="w-full pl-3 pr-7 py-2 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400 text-xs font-mono"
-                    required
-                  />
-                  <span className="absolute right-2.5 top-2 text-stone-400 text-[11px] pointer-events-none">
-                    학년
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-amber-400" />
-                  <span>반</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={classNum}
-                    onChange={(e) => setClassNum(parseInt(e.target.value) || 1)}
-                    className="w-full pl-3 pr-6 py-2 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400 text-xs font-mono"
-                    required
-                  />
-                  <span className="absolute right-2.5 top-2 text-stone-400 text-[11px] pointer-events-none">
-                    반
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center gap-1">
-                  <Hash className="w-3.5 h-3.5 text-amber-400" />
-                  <span>번호</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={studentNum}
-                    onChange={(e) => setStudentNum(parseInt(e.target.value) || 1)}
-                    className="w-full pl-3 pr-6 py-2 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400 text-xs font-mono"
-                    required
-                  />
-                  <span className="absolute right-2.5 top-2 text-stone-400 text-[11px] pointer-events-none">
-                    번
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 3: Student Name (Acts as Password) */}
-            <div>
-              <label className="block text-[11px] font-medium text-stone-400 mb-1 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{activeTab === 'login' ? '학생 성명 (로그인 암호)' : '학생 성명 (이름이 암호로 설정됩니다)'}</span>
-                </span>
-                <span className="text-[10px] text-amber-400 font-mono flex items-center gap-1">
-                  <KeyRound className="w-3 h-3" />
-                  비밀번호 없이 이름이 암호
-                </span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={activeTab === 'login' ? '가입 시 등록했던 본인 성명 입력' : '학생 본인 성명 입력 (예: 김지민)'}
-                required
-                className="w-full px-3 py-2.5 rounded-xl bg-stone-950 border border-stone-700 text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400 text-xs font-semibold"
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_9rem] gap-3">
+            <label className="block">
+              <span className={LABEL}>학교</span>
+              <SchoolNameField
+                value={schoolName}
+                onChange={setSchoolName}
+                schools={registeredSchools}
+                placeholder="예: 가온중"
+                inputClassName={FIELD}
               />
-            </div>
-
-            {/* Submit Actions */}
-            <div className="pt-2">
-              <button
-                id={activeTab === 'login' ? 'btn-student-submit-login' : 'btn-student-submit-register'}
-                type="submit"
-                className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-stone-950 font-bold text-xs shadow-lg transition-all flex items-center justify-center gap-2"
-              >
-                {activeTab === 'login' ? (
-                  <>
-                    <LogIn className="w-4 h-4" />
-                    <span>{name ? `${name} 학생으로 로그인` : '학생 로그인'}</span>
-                  </>
-                ) : (
-                  <>
-                    <UserPlus className="w-4 h-4" />
-                    <span>회원가입 신청 (승인 후 로그인)</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Footer Guidance */}
-        <div className="mt-4 pt-3 border-t border-stone-800/80 flex items-center justify-between text-[11px] text-stone-400">
-          <div className="flex items-center gap-1.5 text-stone-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>학급 순위표 및 독후감 자동 연동</span>
+            </label>
+            <label className="block">
+              <span className={LABEL}>학년도</span>
+              <select value={schoolYear} onChange={(e) => setSchoolYear(e.target.value)} className={FIELD}>
+                {SCHOOL_YEAR_OPTIONS.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            {numberFields.map((field) => (
+              <label key={field.label} className="block">
+                <span className={LABEL}>{field.label}</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={field.max}
+                  value={field.value}
+                  onChange={(e) => field.set(e.target.value.replace(/\D/g, ''))}
+                  placeholder={field.placeholder}
+                  className={FIELD}
+                />
+              </label>
+            ))}
+          </div>
+
+          <label className="block">
+            <span className={LABEL}>이름</span>
+            <input
+              type="text"
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="예: 김지민"
+              className={FIELD}
+            />
+            <span className="mt-1.5 block text-sm text-stone-300">
+              {isLogin
+                ? '따로 만든 비밀번호는 없습니다. 가입할 때 쓴 이름을 그대로 입력하세요.'
+                : '이름이 로그인 암호가 됩니다. 가입을 신청하면 선생님이 승인한 뒤 로그인할 수 있습니다.'}
+            </span>
+          </label>
+
+          {error && (
+            <p role="alert" className="p-3 rounded-xl bg-rose-500/15 text-rose-200 text-sm flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              {error}
+            </p>
+          )}
+          {successMessage && (
+            <p role="status" className="p-3 rounded-xl bg-emerald-500/15 text-emerald-200 text-sm flex items-start gap-2">
+              <Check className="w-4 h-4 shrink-0 mt-0.5" />
+              {successMessage}
+            </p>
+          )}
+
           <button
-            type="button"
-            onClick={() => {
-              setActiveTab(activeTab === 'login' ? 'register' : 'login');
-              setError(null);
-              setSuccessMessage(null);
-            }}
-            className="text-amber-400 hover:text-amber-300 underline underline-offset-2 transition-colors"
+            id={isLogin ? 'btn-student-submit-login' : 'btn-student-submit-register'}
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-base flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {activeTab === 'login' ? '새로 등록하시나요? 회원가입' : '기존 계정으로 로그인'}
+            {isLogin ? <LogIn className="w-5 h-5" /> : <UserPlus className="w-5 h-5" />}
+            {submitting ? '확인하는 중...' : isLogin ? '로그인' : '가입 신청하기'}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );

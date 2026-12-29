@@ -142,7 +142,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 <School className="w-3.5 h-3.5 text-amber-400" />
                 <span>학교명</span>
               </span>
-              <span className="text-[11px] font-normal text-stone-500">예: 가온중학교, 한국고등학교</span>
+              <span className="text-xs font-normal text-stone-500">예: 가온중학교, 한국고등학교</span>
             </label>
             <SchoolNameField
               value={schoolName}
@@ -155,7 +155,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               inputClassName="w-full px-3.5 py-2.5 rounded-xl bg-stone-800/90 border border-stone-700 text-stone-100 text-sm focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
             />
             {registeredSchools.length > 0 && (
-              <p className="text-[11px] text-stone-500 mt-1.5">등록된 학교명이 입력 시 목록으로 나타납니다.</p>
+              <p className="text-xs text-stone-500 mt-1.5">등록된 학교명이 입력 시 목록으로 나타납니다.</p>
             )}
           </div>
 

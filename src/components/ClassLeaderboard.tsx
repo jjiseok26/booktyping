@@ -11,10 +11,7 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
   ChevronRight,
-  CheckCircle2,
   Calendar,
-  School,
-  GraduationCap,
   LogIn,
 } from 'lucide-react';
 import { StudentProfile, StudentRankRecord, RankSortMode, LeaderboardPeriod, TypingSessionResult, StudentAccount } from '../types';
@@ -144,9 +141,9 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
   }, [classNums, currentProfile.classNum]);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+    <div className={`max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 ${currentUserRecord ? 'pb-28' : ''}`}>
       {/* Top Banner: School & Class Info + Switcher */}
-      <div className="bg-stone-900 border border-stone-800 rounded-3xl p-6 mb-8 text-stone-100 shadow-xl relative overflow-hidden">
+      <div className="bg-stone-900 border border-stone-800 rounded-3xl p-5 sm:p-6 mb-5 text-stone-100 shadow-xl relative overflow-hidden">
         {/* Subtle background glow */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -157,19 +154,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                 <Calendar className="w-3.5 h-3.5" />
                 {currentProfile.schoolYear}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-800 text-stone-300 border border-stone-700 text-xs font-medium">
-                <School className="w-3.5 h-3.5 text-stone-400" />
-                {currentProfile.schoolName || '학교 미등록'}
-              </span>
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-400/10 text-amber-200 border border-amber-400/20 text-xs font-medium">
-                {currentProfile.grade}학년 {selectedClassNum > 0 ? `${selectedClassNum}반` : '전체'}
-              </span>
-              {currentAccount ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-medium">
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  학생 로그인됨 ({currentAccount.name})
-                </span>
-              ) : (
+              {!currentAccount && !teacherConsole && (
                 onOpenAuthModal && (
                   <button
                     onClick={() => onOpenAuthModal('login')}
@@ -186,9 +171,6 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <span>{currentProfile.schoolName || '학교 미등록'} {currentProfile.grade}학년 {selectedClassNum > 0 ? `${selectedClassNum}반` : '전체'} 순위표</span>
               <Trophy className="w-6 h-6 text-amber-400 shrink-0" />
             </h1>
-            <p className="mt-1.5 text-xs sm:text-sm text-stone-400">
-              학급 친구들과 문학 작품을 함께 필사하며 타자 실력과 성실한 노력을 겨루는 우리 반 순위표입니다.
-            </p>
           </div>
 
           {/* Profile pill & Edit button */}
@@ -200,7 +182,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <div className="text-left">
                 <div className="flex items-center gap-1.5">
                   <span className="font-semibold text-sm text-stone-100">{currentProfile.name}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-medium">본인</span>
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-medium">본인</span>
                 </div>
                 <div className="text-xs text-stone-400">
                   {currentUserRank ? (
@@ -225,7 +207,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
         </div>
 
         {/* Class Selection Chips */}
-        <div className="mt-6 pt-5 border-t border-stone-800 flex items-center justify-between flex-wrap gap-3">
+        <div className="mt-4 pt-4 border-t border-stone-800 flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-stone-400 mr-1 flex items-center gap-1">
               <Users className="w-3.5 h-3.5 text-stone-400" />
@@ -269,101 +251,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               </button>
             ))}
           </div>
-
-          <div className="text-xs text-stone-400 flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>최신 연습 데이터 실시간 반영 중</span>
-          </div>
         </div>
-      </div>
-
-      {/* Class Overview Statistics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-8">
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
-            <span className="flex items-center gap-1.5 font-medium">
-              <BookOpen className="w-3.5 h-3.5 text-amber-600" />
-              우리 반 총 필사량
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-stone-900">
-            {classSummary.totalChars.toLocaleString()}
-            <span className="text-xs font-normal text-stone-500 ml-1">자</span>
-          </div>
-          <div className="text-[11px] text-stone-400 mt-0.5">총 {classSummary.totalSessions}편 완주</div>
-        </div>
-
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              우리 반 평균 타수
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-stone-900">
-            {classSummary.avgCpm}
-            <span className="text-xs font-normal text-stone-500 ml-1">CPM</span>
-          </div>
-          <div className="text-[11px] text-stone-400 mt-0.5">분당 타자 속도</div>
-        </div>
-
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Award className="w-3.5 h-3.5 text-sky-600" />
-              우리 반 최고 타수
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-stone-900">
-            {classSummary.maxCpm}
-            <span className="text-xs font-normal text-stone-500 ml-1">CPM</span>
-          </div>
-          <div className="text-[11px] text-stone-400 mt-0.5">학급 내 순간 최고 속도</div>
-        </div>
-
-        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Users className="w-3.5 h-3.5 text-emerald-600" />
-              참여 학급 학생
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-stone-900">
-            {classSummary.studentCount}
-            <span className="text-xs font-normal text-stone-500 ml-1">명</span>
-          </div>
-          <div className="text-[11px] text-emerald-600 font-medium mt-0.5">열정적으로 연습 중</div>
-        </div>
-      </div>
-
-      {/* Effort-Centric Philosophy Callout */}
-      <div className="bg-gradient-to-r from-amber-500/10 via-amber-400/5 to-transparent border border-amber-300/40 rounded-2xl p-4 mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 shrink-0">
-            <Flame className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-              <span>노력 중심 열정 순위표 (Effort-First Ranking)</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-stone-950 font-bold">
-                추천 방식
-              </span>
-            </h2>
-            <p className="text-xs text-stone-600 mt-0.5 leading-relaxed">
-              본 순위표는 순간 속도뿐만 아니라, <strong className="text-amber-800">성실하게 필사한 누적 글자수(1자당 1점)</strong>와{' '}
-              <strong className="text-amber-800">완주 횟수(1편당 150점)</strong>, <strong className="text-amber-800">정확도 가산점</strong>을 가중 반영하여{' '}
-              <strong>열심히 노력한 학생이 가장 높은 순위에 오르도록</strong> 설계되었습니다.
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={onStartTyping}
-          className="shrink-0 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all"
-        >
-          <span>지금 필사하고 점수 올리기</span>
-          <ArrowUpRight className="w-4 h-4" />
-        </button>
       </div>
 
       {/* Leaderboard Sorting Tabs */}
@@ -379,7 +267,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>🌟 종합 노력왕 (열정 점수순)</span>
+            <span>노력 점수순</span>
           </button>
 
           <button
@@ -392,7 +280,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>📚 누적 필사왕 (글자수순)</span>
+            <span>글자 수순</span>
           </button>
 
           <button
@@ -405,7 +293,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>⚡ 최고 타수왕 (속도순)</span>
+            <span>최고 타수순</span>
           </button>
 
           <button
@@ -418,7 +306,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
             }`}
           >
             <Target className="w-3.5 h-3.5" />
-            <span>🎯 정확도 장인 (정확도순)</span>
+            <span>정확도순</span>
           </button>
         </div>
 
@@ -444,7 +332,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
             ))}
           </div>
           <div className="text-xs text-stone-500 whitespace-nowrap">
-            총 {sortedRecords.length}명의 학생 집계
+            {sortedRecords.length}명
           </div>
         </div>
       </div>
@@ -467,7 +355,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                   <div className="text-xs sm:text-sm font-bold text-stone-900">
                     우리 반 공동 필사 마라톤 ({period === 'week' ? '최근 7일' : period === 'month' ? '이번 달' : '전체 누적'})
                   </div>
-                  <div className="text-[11px] text-stone-500">
+                  <div className="text-xs text-stone-500">
                     학급 합산 <strong className="text-amber-700 font-mono">{classSummary.totalChars.toLocaleString()}자</strong> / 목표 {goalChars.toLocaleString()}자
                     {activeStreakers > 0 && (
                       <span className="ml-2 text-orange-600 font-semibold">· 🔥 연속 필사 {activeStreakers}명 진행 중</span>
@@ -543,7 +431,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                 <span>{topThree[1].profile.name}</span>
                 <span className="text-xs font-normal text-stone-500">({topThree[1].profile.studentNum}번)</span>
                 {topThree[1].isCurrentUser && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold">나</span>
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold">나</span>
                 )}
               </div>
               <div className="mt-1 inline-block text-xs text-amber-700 font-semibold bg-amber-100/60 px-2.5 py-0.5 rounded-full">
@@ -553,7 +441,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
 
             <div className="mt-4 pt-4 border-t border-stone-100 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-stone-500">노력 열정점수</span>
+                <span className="text-stone-500">노력 점수</span>
                 <span className="font-bold font-mono text-amber-600 text-sm">
                   {topThree[1].effortScore.toLocaleString()}점
                 </span>
@@ -567,7 +455,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-stone-500">최고 / 평균 타수</span>
                 <span className="font-mono text-stone-700">
-                  {topThree[1].peakCpm} / {topThree[1].avgCpm} CPM
+                  {topThree[1].peakCpm} / {topThree[1].avgCpm} 타/분
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -606,7 +494,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                 <span>{topThree[0].profile.name}</span>
                 <span className="text-xs font-normal text-stone-600">({topThree[0].profile.studentNum}번)</span>
                 {topThree[0].isCurrentUser && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-stone-900 text-amber-400 font-bold">나</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-stone-900 text-amber-400 font-bold">나</span>
                 )}
               </div>
               <div className="mt-1.5 inline-block text-xs text-amber-900 font-bold bg-amber-300/80 px-3 py-0.5 rounded-full shadow-xs">
@@ -616,7 +504,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
 
             <div className="mt-4 pt-4 border-t border-amber-300/40 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-stone-600 font-medium">노력 열정점수</span>
+                <span className="text-stone-600 font-medium">노력 점수</span>
                 <span className="font-bold font-mono text-amber-700 text-base">
                   {topThree[0].effortScore.toLocaleString()}점
                 </span>
@@ -630,7 +518,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-stone-600">최고 / 평균 타수</span>
                 <span className="font-mono text-stone-800 font-semibold">
-                  {topThree[0].peakCpm} / {topThree[0].avgCpm} CPM
+                  {topThree[0].peakCpm} / {topThree[0].avgCpm} 타/분
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -661,7 +549,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                 <span>{topThree[2].profile.name}</span>
                 <span className="text-xs font-normal text-stone-500">({topThree[2].profile.studentNum}번)</span>
                 {topThree[2].isCurrentUser && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold">나</span>
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold">나</span>
                 )}
               </div>
               <div className="mt-1 inline-block text-xs text-amber-700 font-semibold bg-amber-100/60 px-2.5 py-0.5 rounded-full">
@@ -671,7 +559,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
 
             <div className="mt-4 pt-4 border-t border-stone-100 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-stone-500">노력 열정점수</span>
+                <span className="text-stone-500">노력 점수</span>
                 <span className="font-bold font-mono text-amber-600 text-sm">
                   {topThree[2].effortScore.toLocaleString()}점
                 </span>
@@ -685,7 +573,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-stone-500">최고 / 평균 타수</span>
                 <span className="font-mono text-stone-700">
-                  {topThree[2].peakCpm} / {topThree[2].avgCpm} CPM
+                  {topThree[2].peakCpm} / {topThree[2].avgCpm} 타/분
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -700,27 +588,27 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
 
       {/* Full Leaderboard Table */}
       {sortedRecords.length > 0 && (
-      <div className="bg-white border border-stone-200/90 rounded-3xl shadow-sm overflow-hidden mb-28">
+      <div className="bg-white border border-stone-200/90 rounded-3xl shadow-sm overflow-hidden mb-8">
         <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between bg-stone-50/50">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-500" />
             <h3 className="font-bold text-sm text-stone-900">학급 전체 학생 순위 상세</h3>
           </div>
-          <span className="text-xs text-stone-400">기준: {sortMode === 'effort' ? '열정 점수 (노력+완주)' : sortMode === 'speed' ? '최고 타수' : sortMode === 'volume' ? '누적 글자수' : '정확도'}</span>
+          <span className="text-xs text-stone-400">기준: {sortMode === 'effort' ? '노력 점수' : sortMode === 'speed' ? '최고 타수' : sortMode === 'volume' ? '누적 글자수' : '정확도'}</span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead>
-              <tr className="bg-stone-100/75 text-stone-500 font-medium text-[11px] sm:text-xs border-b border-stone-200">
+              <tr className="bg-stone-100/75 text-stone-500 font-medium text-xs border-b border-stone-200">
                 <th className="py-3 px-4 text-center w-14">순위</th>
                 <th className="py-3 px-4">학생 정보</th>
-                <th className="py-3 px-4">노력 열정 점수</th>
+                <th className="py-3 px-4">노력 점수</th>
                 <th className="py-3 px-4 text-right">누적 필사량</th>
                 <th className="py-3 px-4 text-right">최고 / 평균 타수</th>
                 <th className="py-3 px-4 text-right">정확도</th>
-                <th className="py-3 px-4 text-center">칭호</th>
-                <th className="py-3 px-4 text-right text-stone-400">최근 활동</th>
+                <th className="hidden md:table-cell py-3 px-4 text-center">칭호</th>
+                <th className="hidden md:table-cell py-3 px-4 text-right">최근 활동</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -779,14 +667,14 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                         </span>
                         <span className="font-medium text-stone-900">{record.profile.name}</span>
                         {record.isCurrentUser && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-bold text-xs">
                             나
                           </span>
                         )}
                         {(record.streakDays || 0) >= 2 && (
                           <span
                             title={`${record.streakDays}일 연속 필사 중`}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200 text-xs font-bold"
                           >
                             🔥 {record.streakDays}일
                           </span>
@@ -818,7 +706,7 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                       <div className="font-mono font-medium text-stone-800">
                         {record.totalChars.toLocaleString()}자
                       </div>
-                      <div className="text-[11px] text-stone-400">{record.completedSessions}회 완주</div>
+                      <div className="text-xs text-stone-400">{record.completedSessions}회 완주</div>
                     </td>
 
                     {/* CPM: Peak / Avg */}
@@ -843,14 +731,14 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
                     </td>
 
                     {/* Title Badge */}
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="inline-block px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px] font-medium border border-stone-200/60">
+                    <td className="hidden md:table-cell py-3.5 px-4 text-center">
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-xs font-medium border border-stone-200/60">
                         {record.titleBadge}
                       </span>
                     </td>
 
                     {/* Last active */}
-                    <td className="py-3.5 px-4 text-right text-stone-400 text-xs">
+                    <td className="hidden md:table-cell py-3.5 px-4 text-right text-stone-400 text-xs">
                       {record.lastActive}
                     </td>
                   </tr>
@@ -862,15 +750,99 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
       </div>
       )}
 
+      {/* Class Overview Statistics Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-8">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
+            <span className="flex items-center gap-1.5 font-medium">
+              <BookOpen className="w-3.5 h-3.5 text-amber-600" />
+              우리 반 총 필사량
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono text-stone-900">
+            {classSummary.totalChars.toLocaleString()}
+            <span className="text-xs font-normal text-stone-500 ml-1">자</span>
+          </div>
+          <div className="text-xs text-stone-500 mt-0.5">총 {classSummary.totalSessions}편 완주</div>
+        </div>
+
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Zap className="w-3.5 h-3.5 text-amber-500" />
+              우리 반 평균 타수
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono text-stone-900">
+            {classSummary.avgCpm}
+            <span className="text-xs font-normal text-stone-500 ml-1">타/분</span>
+          </div>
+          
+        </div>
+
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Award className="w-3.5 h-3.5 text-sky-600" />
+              우리 반 최고 타수
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono text-stone-900">
+            {classSummary.maxCpm}
+            <span className="text-xs font-normal text-stone-500 ml-1">타/분</span>
+          </div>
+          
+        </div>
+
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 mb-1.5">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Users className="w-3.5 h-3.5 text-emerald-600" />
+              참여 학급 학생
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono text-stone-900">
+            {classSummary.studentCount}
+            <span className="text-xs font-normal text-stone-500 ml-1">명</span>
+          </div>
+          
+        </div>
+      </div>
+
+      {/* Effort-Centric Philosophy Callout */}
+      <div className="bg-gradient-to-r from-amber-500/10 via-amber-400/5 to-transparent border border-amber-300/40 rounded-2xl p-4 mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 shrink-0">
+            <Flame className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+              <span>노력 점수는 이렇게 계산해요</span>
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5 leading-relaxed">
+              필사한 글자 <strong>1자당 1점</strong>, 완주 <strong>1편당 150점</strong>에 정확도 점수를 더합니다. 빠르기보다 꾸준히 쓴 학생이 높은 순위에 오릅니다.
+            </p>
+          </div>
+        </div>
+
+        <button
+          onClick={onStartTyping}
+          className="shrink-0 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all"
+        >
+          <span>지금 필사하고 점수 올리기</span>
+          <ArrowUpRight className="w-4 h-4" />
+        </button>
+      </div>
+
       {/* Floating Bottom Bar: Quick summary of current user's standing */}
       {currentUserRecord && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-11/12 max-w-4xl z-30 bg-stone-900/95 text-stone-100 backdrop-blur-md border border-stone-700 rounded-2xl p-3.5 sm:px-6 shadow-2xl flex items-center justify-between gap-4">
+        <div className="sticky bottom-[4.25rem] md:bottom-4 max-w-4xl mx-auto z-20 bg-stone-900/95 text-stone-100 backdrop-blur-md border border-stone-700 rounded-2xl p-2.5 sm:py-3.5 sm:px-6 shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-stone-950 font-bold flex items-center justify-center font-mono text-base shrink-0 shadow">
               {currentUserRank}위
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 whitespace-nowrap">
                 <span className="font-bold text-sm text-stone-100">
                   {currentProfile.name} ({currentProfile.studentNum}번)
                 </span>
@@ -881,10 +853,10 @@ export const ClassLeaderboard: React.FC<ClassLeaderboardProps> = ({
               <p className="text-xs text-stone-400">
                 {pointsToNextRank !== null && pointsToNextRank > 0 ? (
                   <>
-                    다음 순위까지 <strong className="text-amber-300 font-mono">{pointsToNextRank.toLocaleString()}점</strong> 남았습니다. 문학 작품을 완주해보세요!
+                    다음 순위까지 <strong className="text-amber-300 font-mono">{pointsToNextRank.toLocaleString()}점</strong>
                   </>
                 ) : (
-                  <span className="text-emerald-400 font-semibold">현재 우리 반 1위 챔피언입니다! 축하합니다! 🎉</span>
+                  <span className="text-emerald-400 font-semibold">지금 1위입니다. 축하합니다!</span>
                 )}
               </p>
             </div>

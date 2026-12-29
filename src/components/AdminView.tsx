@@ -19,6 +19,7 @@ import {
   Printer,
   Download,
   Search,
+  Swords,
 } from 'lucide-react';
 import { BookReport, ClassAssignment, StudentAccount, TypingSessionResult } from '../types';
 import { PUBLIC_DOMAIN_BOOKS } from '../data/books';
@@ -94,7 +95,7 @@ interface AdminViewProps {
       grade: number;
       classNum: number;
     },
-    destination?: 'leaderboard' | 'school-books'
+    destination?: 'leaderboard' | 'school-books' | 'race'
   ) => void;
   onStaffLogout?: () => void;
 }
@@ -131,10 +132,13 @@ function formatSessionWhen(timestamp: number): string {
 }
 
 function matchesRoster(
-  person: { name?: string; grade?: number; classNum?: number; studentNum?: number } | undefined,
-  filters: { grade: string; classNum: string; studentNum: string; text: string },
+  person: { schoolName?: string; name?: string; grade?: number; classNum?: number; studentNum?: number } | undefined,
+  filters: { school: string; grade: string; classNum: string; studentNum: string; text: string },
   extraText = ''
 ): boolean {
+  const school = filters.school.replace(/\s+/g, '');
+  const personSchool = (person?.schoolName || '').replace(/\s+/g, '');
+  if (school && !personSchool.includes(school) && !sameSchool(personSchool, school)) return false;
   const grade = parseFilterNum(filters.grade);
   const classNum = parseFilterNum(filters.classNum);
   const studentNum = parseFilterNum(filters.studentNum);
@@ -165,6 +169,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
   const [query, setQuery] = useState('');
+  const [filterSchool, setFilterSchool] = useState('');
   const [filterGrade, setFilterGrade] = useState('');
   const [filterClassNum, setFilterClassNum] = useState('');
   const [filterStudentNum, setFilterStudentNum] = useState('');
@@ -650,9 +655,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     [isAdmin, staffSchool, reports]
   );
 
-  const rosterFilters = { grade: filterGrade, classNum: filterClassNum, studentNum: filterStudentNum, text: query };
+  const rosterFilters = { school: filterSchool, grade: filterGrade, classNum: filterClassNum, studentNum: filterStudentNum, text: query };
   const hasRosterFilter = Boolean(
-    filterGrade.trim() || filterClassNum.trim() || filterStudentNum.trim() || query.trim()
+    filterSchool.trim() || filterGrade.trim() || filterClassNum.trim() || filterStudentNum.trim() || query.trim()
   );
   const hideStudentRosterUntilSearch = isAdmin || staffRole === 'school_admin';
   const pendingStudents = useMemo(
@@ -709,7 +714,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
 
   const filteredStudents = useMemo(
     () => scopedStudents.filter((student) => matchesRoster(student, rosterFilters, student.schoolName)),
-    [scopedStudents, filterGrade, filterClassNum, filterStudentNum, query]
+    [scopedStudents, filterSchool, filterGrade, filterClassNum, filterStudentNum, query]
   );
   const visibleStudents =
     hideStudentRosterUntilSearch && !studentSearched ? [] : filteredStudents;
@@ -719,7 +724,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       scopedSessions.filter((session) =>
         matchesRoster(session.studentProfile, rosterFilters, `${session.bookTitle} ${session.excerptTitle}`)
       ),
-    [scopedSessions, filterGrade, filterClassNum, filterStudentNum, query]
+    [scopedSessions, filterSchool, filterGrade, filterClassNum, filterStudentNum, query]
   );
 
   const filteredReports = useMemo(
@@ -727,11 +732,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       scopedReports.filter((report) =>
         matchesRoster(report.studentProfile, rosterFilters, `${report.bookTitle} ${report.title}`)
       ),
-    [scopedReports, filterGrade, filterClassNum, filterStudentNum, query]
+    [scopedReports, filterSchool, filterGrade, filterClassNum, filterStudentNum, query]
   );
 
   const clearRosterFilters = () => {
     setQuery('');
+    setFilterSchool('');
     setFilterGrade('');
     setFilterClassNum('');
     setFilterStudentNum('');
@@ -912,7 +918,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     );
   }
 
-  const openSchoolWorks = () => {
+  const openStudentScreen = (destination: 'school-books' | 'race') => {
     if (!(staffRole === 'teacher' || staffRole === 'school_admin') || !onBrowseStudentView || !adminName) return;
     onBrowseStudentView(
       {
@@ -922,7 +928,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
         grade: staffGrade,
         classNum: staffClassNum,
       },
-      'school-books'
+      destination
     );
   };
 
@@ -930,7 +936,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     <StaffShell
       title={consoleTitle}
       subtitle={`${adminName} 계정${staffSchool ? ` · ${staffSchool}` : ''}`}
-      onOpenSchoolWorks={canManageWorks ? openSchoolWorks : undefined}
+      onOpenSchoolWorks={canManageWorks ? () => openStudentScreen('school-books') : undefined}
+      onOpenRace={canManageWorks ? () => openStudentScreen('race') : undefined}
       onBack={() => {
       if ((staffRole === 'teacher' || staffRole === 'school_admin') && onBrowseStudentView && adminName) {
         onBrowseStudentView({
@@ -966,13 +973,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
             학생 화면
           </button>
           {canManageWorks && (
-            <button
-              type="button"
-              onClick={openSchoolWorks}
-              className="md:hidden px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
-            >
-              학교 작품
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => openStudentScreen('school-books')}
+                className="md:hidden px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
+              >
+                학교 작품
+              </button>
+              <button
+                type="button"
+                onClick={() => openStudentScreen('race')}
+                className="md:hidden px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
+              >
+                실시간 대결
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -1118,8 +1134,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 {hasRosterFilter ? ' · 조건 적용됨' : ''}
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
-              <label className="block text-[11px] text-stone-500">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 items-end">
+              <label className="block text-xs text-stone-500 col-span-2">
+                학교명
+                <SchoolNameField
+                  value={filterSchool}
+                  onChange={setFilterSchool}
+                  schools={isAdmin ? schools : [staffSchool]}
+                  placeholder="예: 가온중"
+                  variant="light"
+                  inputClassName="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
+                />
+              </label>
+              <label className="block text-xs text-stone-500">
                 학년
                 <input
                   value={filterGrade}
@@ -1129,7 +1156,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
                 />
               </label>
-              <label className="block text-[11px] text-stone-500">
+              <label className="block text-xs text-stone-500">
                 반
                 <input
                   value={filterClassNum}
@@ -1139,7 +1166,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
                 />
               </label>
-              <label className="block text-[11px] text-stone-500">
+              <label className="block text-xs text-stone-500">
                 번호
                 <input
                   value={filterStudentNum}
@@ -1149,7 +1176,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
                 />
               </label>
-              <label className="block text-[11px] text-stone-500 col-span-2">
+              <label className="block text-xs text-stone-500 col-span-2">
                 {tab === 'sessions' ? '학생 이름 또는 작품' : tab === 'reports' ? '학생 이름 또는 제목' : '학생 이름'}
                 <input
                   value={query}
@@ -1187,7 +1214,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
             <p className="text-sm text-stone-600 leading-relaxed">
               {staffRole === 'school_admin'
                 ? `${staffSchool} 학생과 교사의 회원가입 요청을 가입 승인 메뉴에서 승인하거나 거부할 수 있습니다.`
-                : '학년·반·번호 또는 이름으로 학생을 찾은 뒤, 필사 기록과 독후감을 확인할 수 있습니다.'}
+                : '학교명·학년·반·번호 또는 이름으로 학생을 찾은 뒤, 필사 기록과 독후감을 확인할 수 있습니다.'}
               {staffRole === 'admin'
                 ? ' 담임교사와 학교 최고관리자 아이디를 만들 수 있습니다.'
                 : staffRole === 'school_admin'
@@ -1272,9 +1299,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
           <AdminTable
             empty={
               hideStudentRosterUntilSearch && !studentSearched
-                ? '학년·반·번호 또는 이름 중 하나 이상을 넣고 조회하세요.'
+                ? '학교명·학년·반·번호·이름 중 하나 이상을 넣고 조회하세요.'
                 : hasRosterFilter
-                  ? '조건에 맞는 학생이 없습니다. 학년·반·번호를 확인해 주세요.'
+                  ? isAdmin
+                    ? '조건에 맞는 학생이 없습니다. 학교명·학년·반·번호를 확인해 주세요.'
+                    : `조건에 맞는 학생이 없습니다. 선생님 계정은 ${staffSchool} 학생만 조회할 수 있습니다.`
                   : '등록된 학생이 없습니다.'
             }
             headers={['학교', '학급', '이름', '상태', '필사', '독후감', '글자 수', '']}
@@ -1404,7 +1433,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
               formatSessionWhen(report.createdAt),
               <span key={report.id} className="flex items-center justify-end gap-2">
                 {report.teacherStamp && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
                     {report.teacherStamp}
                   </span>
                 )}
@@ -1589,17 +1618,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-sm text-stone-900">{asg.bookTitle}</span>
                           <span className="text-xs text-stone-500">{asg.author}</span>
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
                             {asg.schoolName} {asg.grade > 0 ? `${asg.grade}학년` : '전학년'}{' '}
                             {asg.classNum > 0 ? `${asg.classNum}반` : '전체'}
                           </span>
                           {asg.dueDate && (
-                            <span className="text-[11px] font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                            <span className="text-xs font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
                               마감 {asg.dueDate}
                             </span>
                           )}
                           {asg.requireReport && (
-                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                               독후감 필수
                             </span>
                           )}
@@ -2117,7 +2146,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                       key={stamp}
                       type="button"
                       onClick={() => setFeedbackStamp(stamp)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
                         feedbackStamp === stamp
                           ? 'bg-rose-600 border-rose-400 text-white'
                           : 'bg-stone-800 border-stone-700 text-stone-300 hover:border-stone-500'
@@ -2374,6 +2403,7 @@ function StaffShell({
   subtitle,
   onBack,
   onOpenSchoolWorks,
+  onOpenRace,
   dark,
   bar,
   children,
@@ -2382,6 +2412,7 @@ function StaffShell({
   subtitle?: string;
   onBack: () => void;
   onOpenSchoolWorks?: () => void;
+  onOpenRace?: () => void;
   dark?: boolean;
   bar?: React.ReactNode;
   children: React.ReactNode;
@@ -2406,11 +2437,11 @@ function StaffShell({
               </div>
               <div>
                 <p className="font-batang text-base font-bold tracking-tight">문학 타자연습</p>
-                <p className="text-[11px] text-amber-300">공개명작</p>
+                <p className="text-xs text-amber-300">공개명작</p>
               </div>
             </div>
           </button>
-          {subtitle && <p className="mt-3 text-[11px] text-stone-400 leading-relaxed">{subtitle}</p>}
+          {subtitle && <p className="mt-3 text-xs text-stone-400 leading-relaxed">{subtitle}</p>}
         </div>
         <nav className="flex-1 p-3 space-y-1">
           <button
@@ -2429,6 +2460,16 @@ function StaffShell({
             >
               <KeyRound className="w-4 h-4" />
               학교 작품
+            </button>
+          )}
+          {onOpenRace && (
+            <button
+              type="button"
+              onClick={onOpenRace}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800"
+            >
+              <Swords className="w-4 h-4" />
+              실시간 대결
             </button>
           )}
           <div className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 text-stone-950">

@@ -96,6 +96,7 @@ function sqlitePath(): string {
 let sqliteDb: DatabaseSync | null = null;
 let schemaReady = false;
 let seedingAdmin = false;
+let adminSeeded = false;
 
 function getSqlite(): DatabaseSync {
   if (!sqliteDb) {
@@ -132,12 +133,12 @@ async function execParams(sql: string, params: unknown[] = []): Promise<void> {
   getSqlite().prepare(sql).run(...(params as never[]));
 }
 
-async function query<T extends SqlRow = SqlRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+export async function query<T extends SqlRow = SqlRow>(sql: string, params: unknown[] = []): Promise<T[]> {
   await ensureSchema();
   return queryRaw<T>(sql, params);
 }
 
-async function run(sql: string, params: unknown[] = []): Promise<void> {
+export async function run(sql: string, params: unknown[] = []): Promise<void> {
   await ensureSchema();
   await execParams(sql, params);
 }
@@ -167,10 +168,11 @@ async function ensureSchema(): Promise<void> {
     await migrateDecryptAtRest();
     await migrateExtraColumns();
   }
-  if (seedingAdmin) return;
+  if (seedingAdmin || adminSeeded) return;
   seedingAdmin = true;
   try {
     await seedDefaultAdmin();
+    adminSeeded = true;
   } finally {
     seedingAdmin = false;
   }
@@ -2245,6 +2247,7 @@ export async function deleteAssignment(
 export function resetSchemaCache(): void {
   schemaReady = false;
   seedingAdmin = false;
+  adminSeeded = false;
   sqliteDb?.close();
   sqliteDb = null;
 }

@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
-import confetti from 'canvas-confetti';
 import { Award, RotateCcw, BarChart3, BookOpen, Clock, Target, Zap, AlertTriangle, ArrowRight, Trophy, Sparkles, School, FileText, Printer } from 'lucide-react';
 import { TypingSessionResult, BookExcerpt, StudentProfile } from '../types';
+import { RANKING_MIN_ACCURACY } from '../utils/storage';
 
 interface SessionCompletionModalProps {
   result: TypingSessionResult;
   book: BookExcerpt;
   studentProfile?: StudentProfile;
+  loggedIn: boolean;
   onRestart: () => void;
   onSelectAnotherBook: () => void;
   onGoToDashboard: () => void;
@@ -19,6 +20,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
   result,
   book,
   studentProfile,
+  loggedIn,
   onRestart,
   onSelectAnotherBook,
   onGoToDashboard,
@@ -28,12 +30,16 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
 }) => {
   useEffect(() => {
     // Fire festive literary confetti
-    confetti({
-      particleCount: 80,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#f59e0b', '#10b981', '#6366f1', '#ec4899', '#f97316'],
-    });
+    void import('canvas-confetti')
+      .then(({ default: confetti }) =>
+        confetti({
+          particleCount: 80,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#f59e0b', '#10b981', '#6366f1', '#ec4899', '#f97316'],
+        })
+      )
+      .catch(() => undefined);
   }, []);
 
   const formatTime = (seconds: number) => {
@@ -73,9 +79,6 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
           <div className="inline-flex p-3 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-300 mb-2.5 shadow-inner">
             <Award className="w-8 h-8" />
           </div>
-          <span className="block text-xs font-mono text-amber-400 tracking-wider uppercase mb-1">
-            Transcription Completed
-          </span>
           <h2 className="font-batang text-2xl sm:text-3xl font-bold text-stone-100">
             작품 필사를 완주하셨습니다
           </h2>
@@ -92,31 +95,24 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             </div>
             <div className="text-left">
               <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                <span>노력 열정 점수 획득!</span>
+                <span>노력 점수</span>
                 <span className="font-mono text-stone-100 text-sm">+{earnedPoints}점</span>
               </div>
-              <p className="text-[11px] text-stone-400">
-                {studentProfile
-                  ? `${studentProfile.schoolName} ${studentProfile.grade}-${studentProfile.classNum}반 순위표에 반영되었습니다.`
-                  : '우리 반 순위표에 점수가 가산되었습니다.'}
+              <p className="text-xs text-stone-400">
+                {!loggedIn || !studentProfile
+                  ? '학생으로 로그인하고 필사하면 반 순위에 반영됩니다.'
+                  : result.accuracy < RANKING_MIN_ACCURACY
+                    ? `정확도가 ${RANKING_MIN_ACCURACY}% 이상일 때 반 순위에 반영됩니다.`
+                    : `${studentProfile.schoolName} ${studentProfile.grade}-${studentProfile.classNum}반 순위에 반영되었습니다.`}
               </p>
             </div>
           </div>
 
-          {onGoToLeaderboard && (
-            <button
-              onClick={onGoToLeaderboard}
-              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold shrink-0 flex items-center gap-1 shadow-sm transition-colors"
-            >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>반 순위 보기</span>
-            </button>
-          )}
         </div>
 
         {/* Literary Appraisal Card */}
         <div className="bg-stone-800/80 border border-stone-700/70 rounded-2xl p-3.5 mb-5 text-center">
-          <p className="font-batang text-xs sm:text-sm text-amber-200 leading-relaxed italic">
+          <p className="font-batang text-xs sm:text-sm text-amber-200 leading-relaxed">
             "{getLiteraryAppraisal(result.cpm, result.accuracy)}"
           </p>
         </div>
@@ -131,7 +127,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             <div className="text-2xl font-bold font-mono text-amber-400">
               {result.cpm}
             </div>
-            <div className="text-[10px] text-stone-500">타/분 (CPM)</div>
+            <div className="text-xs text-stone-400">타/분</div>
           </div>
 
           <div className="bg-stone-800/60 border border-stone-700/60 rounded-xl p-3 text-center">
@@ -142,7 +138,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             <div className="text-2xl font-bold font-mono text-emerald-400">
               {result.accuracy}%
             </div>
-            <div className="text-[10px] text-stone-500">
+            <div className="text-xs text-stone-400">
               {result.errorCount === 0 ? '무결점 완주' : `오타 ${result.errorCount}회`}
             </div>
           </div>
@@ -155,7 +151,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             <div className="text-2xl font-bold font-mono text-sky-400">
               {result.peakCpm}
             </div>
-            <div className="text-[10px] text-stone-500">순간 최고 속도</div>
+            <div className="text-xs text-stone-400">순간 최고 속도</div>
           </div>
 
           <div className="bg-stone-800/60 border border-stone-700/60 rounded-xl p-3 text-center">
@@ -166,7 +162,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             <div className="text-2xl font-bold font-mono text-violet-400">
               {formatTime(result.durationSeconds)}
             </div>
-            <div className="text-[10px] text-stone-500">{result.totalChars}자 필사</div>
+            <div className="text-xs text-stone-400">{result.totalChars}자 필사</div>
           </div>
         </div>
 
@@ -207,14 +203,9 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
                 <FileText className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-stone-100 flex items-center gap-2">
-                  <span>《{book.bookTitle}》 독후감 작성</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 font-mono">
-                    A4 PDF 인쇄
-                  </span>
-                </div>
+                <div className="text-sm font-bold text-stone-100">《{book.bookTitle}》 독후감</div>
                 <p className="text-xs text-stone-300 mt-0.5">
-                  전편을 모두 필사했으니 이제 독후감을 남길 수 있습니다. 감상문은 PDF로 바로 인쇄할 수 있습니다.
+                  다 쓴 독후감은 인쇄하거나 PDF로 저장할 수 있습니다.
                 </p>
               </div>
             </div>
@@ -225,7 +216,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
               className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition-all active:scale-95 shrink-0"
             >
               <FileText className="w-4 h-4" />
-              <span>독후감 작성 및 PDF 인쇄</span>
+              <span>독후감 쓰기</span>
             </button>
           </div>
         )}
@@ -245,7 +236,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
             className="w-full sm:w-auto flex-1 py-3 px-3 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
           >
             <BookOpen className="w-4 h-4" />
-            <span>다른 책 고르기</span>
+            <span>다른 작품 고르기</span>
           </button>
 
           {onGoToLeaderboard ? (
@@ -254,7 +245,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
               className="w-full sm:w-auto flex-1 py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition-all"
             >
               <Trophy className="w-4 h-4" />
-              <span>반 순위표 확인</span>
+              <span>반 순위 보기</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -263,7 +254,7 @@ export const SessionCompletionModal: React.FC<SessionCompletionModalProps> = ({
               className="w-full sm:w-auto flex-1 py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition-all"
             >
               <BarChart3 className="w-4 h-4" />
-              <span>통계 대시보드</span>
+              <span>내 통계 보기</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

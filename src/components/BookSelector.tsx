@@ -1,12 +1,24 @@
 import React, { useState, useMemo } from 'react';
-import { Search, BookMarked, Feather, Check, Sparkles, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Search, BookMarked, Check, Clock, ArrowRight } from 'lucide-react';
 import { BookExcerpt } from '../types';
-import { PUBLIC_DOMAIN_BOOKS, CATEGORIES, getTypingSentences } from '../data/books';
+import { PUBLIC_DOMAIN_BOOKS, CATEGORIES } from '../data/books';
+import { getTypingSentences } from '../data/firstBook';
+import { countTotalStrokes } from '../utils/hangul';
 
 interface BookSelectorProps {
   activeExcerptId: string;
   onSelectExcerpt: (excerpt: BookExcerpt) => void;
   completedExcerptIds?: string[];
+}
+
+const PAGE_SIZE = 24;
+const REFERENCE_CPM = 200;
+const FIELD = 'bg-white border border-stone-300 text-stone-800 rounded-xl focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20';
+
+function formatMinutes(minutes: number): string {
+  if (minutes < 60) return `약 ${minutes}분`;
+  const rest = minutes % 60;
+  return `약 ${Math.floor(minutes / 60)}시간${rest ? ` ${rest}분` : ''}`;
 }
 
 export const BookSelector: React.FC<BookSelectorProps> = ({
@@ -17,6 +29,26 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('전체');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | '초급' | '중급' | '고급'>('all');
+  const [sortBy, setSortBy] = useState<'default' | 'short' | 'long'>('default');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const catalog = useMemo(
+    () =>
+      PUBLIC_DOMAIN_BOOKS.map((book) => {
+        const sentences = getTypingSentences(book);
+        const text = sentences.join('\n');
+        return {
+          book,
+          firstSentence: sentences[0],
+          sentenceCount: sentences.length,
+          minutes: Math.max(1, Math.round(countTotalStrokes(text) / REFERENCE_CPM)),
+          searchText: [book.bookTitle, book.author, book.title, book.description, ...book.sentences, text]
+            .join('\n')
+            .toLowerCase(),
+        };
+      }),
+    []
+  );
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { 전체: PUBLIC_DOMAIN_BOOKS.length };
@@ -26,227 +58,169 @@ export const BookSelector: React.FC<BookSelectorProps> = ({
     return counts;
   }, []);
 
-  const filteredBooks = useMemo(() => {
-    return PUBLIC_DOMAIN_BOOKS.filter((book) => {
-      const matchCategory = selectedCategory === '전체' || book.category === selectedCategory;
-      const matchDifficulty = difficultyFilter === 'all' || book.difficulty === difficultyFilter;
-      const query = searchQuery.trim().toLowerCase();
-      const matchQuery =
-        !query ||
-        book.bookTitle.toLowerCase().includes(query) ||
-        book.author.toLowerCase().includes(query) ||
-        book.title.toLowerCase().includes(query) ||
-        book.description.toLowerCase().includes(query) ||
-        book.sentences.some((s) => s.toLowerCase().includes(query)) ||
-        getTypingSentences(book).some((s) => s.toLowerCase().includes(query));
+  const filtered = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const list = catalog.filter(
+      ({ book, searchText }) =>
+        (selectedCategory === '전체' || book.category === selectedCategory) &&
+        (difficultyFilter === 'all' || book.difficulty === difficultyFilter) &&
+        (!query || searchText.includes(query))
+    );
+    if (sortBy === 'short') list.sort((a, b) => a.minutes - b.minutes);
+    if (sortBy === 'long') list.sort((a, b) => b.minutes - a.minutes);
+    return list;
+  }, [catalog, selectedCategory, difficultyFilter, searchQuery, sortBy]);
 
-      return matchCategory && matchDifficulty && matchQuery;
-    });
-  }, [selectedCategory, difficultyFilter, searchQuery]);
+  const completed = useMemo(() => new Set(completedExcerptIds), [completedExcerptIds]);
+  const remaining = filtered.length - visibleCount;
+
+  /** 조건이 바뀌면 다시 앞에서부터 보여 줍니다. */
+  const change = <T,>(setter: (value: T) => void) => (value: T) => {
+    setter(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const resetFilters = () => {
+    setSelectedCategory('전체');
+    setSearchQuery('');
+    setDifficultyFilter('all');
+    setVisibleCount(PAGE_SIZE);
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      {/* Hero Section */}
-      <div className="mb-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-stone-200">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100/70 border border-amber-300/60 text-amber-900 text-xs font-medium mb-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
-              <span>저작권 만료 명작 라이브러리 · 100% 합법 자유이용</span>
-            </div>
-            <h1 className="font-batang text-3xl sm:text-4xl font-bold text-stone-900 tracking-tight">
-              문학 서재에서 필사할 작품 고르기
-            </h1>
-            <p className="mt-2 text-stone-600 text-sm sm:text-base leading-relaxed max-w-3xl">
-              중학생과 고등학생이 필사하기 좋은 저작권 만료 작품을 모았습니다. 윤동주·이상·채만식, 홍길동전·구운몽·목민심서, 어린 왕자·햄릿·동물농장까지 총 {PUBLIC_DOMAIN_BOOKS.length}편입니다. 난이도 고급은 고등 과정에서 자주 만나는 작품입니다. 모든 문장을 끝까지 타이핑하면 독후감을 작성할 수 있습니다.
-            </p>
-          </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <h1 className="font-batang text-2xl sm:text-3xl font-bold text-stone-900">작품 서재</h1>
+      <p className="mt-1 text-sm text-stone-600">
+        필사할 작품을 고르세요. 끝까지 필사하면 독후감을 쓸 수 있습니다.
+      </p>
 
-          <div className="text-xs text-stone-500 bg-stone-100 p-3 rounded-xl border border-stone-200 flex items-center gap-2">
-            <Feather className="w-4 h-4 text-stone-400 shrink-0" />
-            <span>총 <strong>{PUBLIC_DOMAIN_BOOKS.length}</strong>편의 고전 명문장 수록</span>
-          </div>
+      <div className="mt-5 flex flex-col md:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="w-5 h-5 text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => change(setSearchQuery)(e.target.value)}
+            aria-label="작품 검색"
+            placeholder="작품 이름, 작가, 본문으로 찾기"
+            className={`w-full pl-11 pr-3 py-3 text-base placeholder:text-stone-500 ${FIELD}`}
+          />
         </div>
-
-        {/* Filter and Search Bar */}
-        <div className="mt-6 flex flex-col md:flex-row items-center justify-between gap-4">
-          {/* Category Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
-            {CATEGORIES.map((cat) => {
-              const count = categoryCounts[cat] || 0;
-              const isSelected = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-stone-900 text-stone-100 shadow-sm'
-                      : 'bg-stone-100 hover:bg-stone-200 text-stone-600 border border-stone-200/80'
-                  }`}
-                >
-                  <span>{cat}</span>
-                  <span
-                    className={`text-[11px] px-1.5 py-0.5 rounded-full font-mono leading-none ${
-                      isSelected
-                        ? 'bg-stone-700 text-amber-300'
-                        : 'bg-stone-200/80 text-stone-600'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Difficulty and Search */}
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <select
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | '초급' | '중급' | '고급')}
-              className="bg-white border border-stone-200 text-xs sm:text-sm text-stone-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-            >
-              <option value="all">모든 난이도</option>
-              <option value="초급">초급 (짧은 문장)</option>
-              <option value="중급">중급 (표준 문체)</option>
-              <option value="고급">고급 (장문/어휘)</option>
-            </select>
-
-            <div className="relative flex-1 md:w-64">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="도서명, 작가, 본문 검색..."
-                className="w-full pl-9 pr-3 py-2 bg-white border border-stone-200 rounded-xl text-xs sm:text-sm placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-              />
-            </div>
-          </div>
+        <div className="grid grid-cols-2 md:flex gap-2">
+          <select
+            value={difficultyFilter}
+            onChange={(e) => change(setDifficultyFilter)(e.target.value as typeof difficultyFilter)}
+            aria-label="난이도"
+            className={`px-3 py-3 text-sm ${FIELD}`}
+          >
+            <option value="all">모든 난이도</option>
+            <option value="초급">초급</option>
+            <option value="중급">중급</option>
+            <option value="고급">고급 (고등 과정)</option>
+          </select>
+          <select
+            value={sortBy}
+            onChange={(e) => change(setSortBy)(e.target.value as typeof sortBy)}
+            aria-label="정렬"
+            className={`px-3 py-3 text-sm ${FIELD}`}
+          >
+            <option value="default">기본 순서</option>
+            <option value="short">짧은 작품부터</option>
+            <option value="long">긴 작품부터</option>
+          </select>
         </div>
       </div>
 
-      {/* Book Grid */}
-      {filteredBooks.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-stone-200 p-8">
-          <BookMarked className="w-10 h-10 text-stone-400 mx-auto mb-3 opacity-60" />
-          <p className="text-stone-600 font-medium">검색 조건과 일치하는 도서가 없습니다.</p>
+      <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-2">
+        {CATEGORIES.map((cat) => {
+          const isSelected = selectedCategory === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => change(setSelectedCategory)(cat)}
+              className={`px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap border ${
+                isSelected
+                  ? 'bg-stone-900 border-stone-900 text-white'
+                  : 'bg-white border-stone-300 text-stone-700 hover:border-stone-500'
+              }`}
+            >
+              {cat} <span className={isSelected ? 'text-amber-300' : 'text-stone-500'}>{categoryCounts[cat] || 0}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <p role="status" className="mt-2 mb-3 text-sm text-stone-600">
+        <strong className="text-stone-900">{filtered.length}편</strong> · 예상 시간은 분당 {REFERENCE_CPM}타 기준입니다.
+      </p>
+
+      {filtered.length === 0 ? (
+        <div className="text-center py-14 bg-white rounded-2xl border border-stone-200 px-6">
+          <BookMarked className="w-10 h-10 text-stone-400 mx-auto mb-3" />
+          <p className="text-stone-700 font-medium">조건에 맞는 작품이 없습니다.</p>
           <button
-            onClick={() => {
-              setSelectedCategory('전체');
-              setSearchQuery('');
-              setDifficultyFilter('all');
-            }}
-            className="mt-3 text-xs text-amber-700 font-semibold underline hover:text-amber-800"
+            type="button"
+            onClick={resetFilters}
+            className="mt-4 px-4 py-2.5 rounded-xl bg-stone-900 text-white text-sm font-semibold"
           >
-            모든 필터 초기화
+            조건 지우고 전체 보기
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredBooks.map((book) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+          {filtered.slice(0, visibleCount).map(({ book, firstSentence, sentenceCount, minutes }) => {
             const isCurrent = book.id === activeExcerptId;
-            const typingSentences = getTypingSentences(book);
-            const totalChars = typingSentences.reduce((acc, s) => acc + s.length, 0);
-
             return (
-              <div
+              <button
                 key={book.id}
                 id={`book-card-${book.id}`}
-                className={`group relative flex flex-col bg-white rounded-2xl border transition-all duration-200 overflow-hidden ${
-                  isCurrent
-                    ? 'border-amber-500 shadow-md ring-2 ring-amber-500/20'
-                    : 'border-stone-200/90 hover:border-stone-300 hover:shadow-lg'
+                type="button"
+                onClick={() => onSelectExcerpt(book)}
+                className={`group flex flex-col text-left bg-white rounded-2xl border p-4 sm:p-5 transition-shadow hover:shadow-md ${
+                  isCurrent ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-stone-200 hover:border-stone-400'
                 }`}
               >
-                {/* Book header color bar */}
-                <div className={`h-2.5 w-full bg-gradient-to-r ${book.coverGradient}`} />
-
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    {/* Top Badges */}
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${book.badgeColor}`}>
-                          {book.category}
-                        </span>
-                        {completedExcerptIds.includes(book.id) && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <Check className="w-3 h-3" />
-                            완주
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 border border-stone-200 font-medium">
-                          난이도 {book.difficulty}
-                        </span>
-                        {isCurrent && (
-                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-amber-500 text-stone-950 font-bold">
-                            <Check className="w-3 h-3" />
-                            선택됨
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Book & Excerpt Title */}
-                    <div className="mb-2">
-                      <h3 className="font-batang text-xl font-bold text-stone-900 group-hover:text-amber-900 transition-colors">
-                        {book.title}
-                      </h3>
-                      <p className="text-xs text-stone-500 font-medium mt-0.5">
-                        《{book.bookTitle}》 · {book.author} ({book.year})
-                      </p>
-                    </div>
-
-                    {/* Excerpt Description */}
-                    <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed mb-4">
-                      {book.description}
-                    </p>
-
-                    {/* First line preview */}
-                    <div className="bg-stone-50 rounded-xl p-3 border border-stone-200/70 mb-4 font-batang text-xs text-stone-700 italic">
-                      "{typingSentences[0]}"
-                    </div>
-                  </div>
-
-                  {/* Footer Details & Action Button */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] text-stone-500 mb-3 pt-3 border-t border-stone-100">
-                      <span>문장 수: <strong>{typingSentences.length}개</strong></span>
-                      <span>총 글자 수: <strong>{totalChars}자</strong></span>
-                      <span className="text-emerald-700 font-medium">자유이용 만료작</span>
-                    </div>
-
-                    <button
-                      onClick={() => onSelectExcerpt(book)}
-                      className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
-                        isCurrent
-                          ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow-sm'
-                          : 'bg-stone-900 hover:bg-stone-800 text-stone-100'
-                      }`}
-                    >
-                      {isCurrent ? (
-                        <>
-                          <Sparkles className="w-4 h-4 text-stone-950" />
-                          <span>지금 바로 필사 이어하기</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>이 작품 필사하기</span>
-                          <ArrowRight className="w-4 h-4 opacity-70 group-hover:translate-x-0.5 transition-transform" />
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
+                <span className="flex items-center gap-1.5 flex-wrap text-xs">
+                  <span className={`font-semibold px-2 py-0.5 rounded-md border ${book.badgeColor}`}>{book.category}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">{book.difficulty}</span>
+                  {completed.has(book.id) && (
+                    <span className="inline-flex items-center gap-0.5 font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                      <Check className="w-3 h-3" />
+                      완주
+                    </span>
+                  )}
+                </span>
+                <span className="mt-2.5 font-batang text-lg sm:text-xl font-bold text-stone-900">{book.title}</span>
+                <span className="mt-0.5 text-sm text-stone-600">
+                  {book.author} · 《{book.bookTitle}》
+                </span>
+                <span className="mt-2 mb-3 font-batang text-sm text-stone-600 leading-relaxed line-clamp-2">{firstSentence}</span>
+                <span className="mt-auto pt-3 border-t border-stone-100 flex items-center justify-between gap-2 text-sm">
+                  <span className="inline-flex items-center gap-1 text-stone-600">
+                    <Clock className="w-4 h-4" />
+                    {formatMinutes(minutes)} · {sentenceCount.toLocaleString()}문장
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-amber-800 whitespace-nowrap">
+                    {isCurrent ? '이어하기' : '필사하기'}
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </span>
+              </button>
             );
           })}
         </div>
+      )}
+
+      {remaining > 0 && (
+        <button
+          type="button"
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+          className="mt-5 mx-auto block w-full sm:w-auto px-8 py-3 rounded-xl bg-white border border-stone-300 hover:border-stone-500 text-stone-800 text-sm font-semibold"
+        >
+          작품 더 보기 ({remaining}편 남음)
+        </button>
       )}
     </div>
   );

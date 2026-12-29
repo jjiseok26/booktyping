@@ -43,16 +43,16 @@ export const SchoolNameField: React.FC<SchoolNameFieldProps> = ({
         autoComplete="off"
         className={inputClassName}
       />
-      {open && matches.length > 0 && (
+      {open && matches.length > 0 && !(matches.length === 1 && matches[0] === value.trim()) && (
         <ul
-          className={`absolute z-50 mt-1 w-full max-h-44 overflow-y-auto rounded-xl border shadow-xl text-xs ${
+          className={`absolute z-50 mt-1 w-full max-h-44 overflow-y-auto rounded-xl border shadow-xl text-sm ${
             variant === 'light'
               ? 'border-stone-200 bg-white'
               : 'border-stone-700 bg-stone-950'
           }`}
         >
           <li
-            className={`px-3 py-1.5 text-[10px] border-b ${
+            className={`px-3 py-1.5 text-xs border-b ${
               variant === 'light' ? 'text-stone-500 border-stone-100' : 'text-stone-500 border-stone-800'
             }`}
           >

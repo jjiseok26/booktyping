@@ -1,16 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { TypingArea } from './components/TypingArea';
-import { BookSelector } from './components/BookSelector';
-import { Dashboard } from './components/Dashboard';
-import { ClassLeaderboard } from './components/ClassLeaderboard';
 import { StudentProfileModal } from './components/StudentProfileModal';
-import { BookReportsView } from './components/BookReportsView';
-import { BookReportModal } from './components/BookReportModal';
 import { StudentAuthModal } from './components/StudentAuthModal';
-import { SchoolWorksView } from './components/SchoolWorksView';
 import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, BookReport, StudentAccount, ClassAssignment } from './types';
-import { PUBLIC_DOMAIN_BOOKS, isWorkCompleted } from './data/books';
+import { FIRST_BOOK, isWorkCompleted, loadBooks } from './data/firstBook';
 import {
   getStoredHistory,
   saveTypingResult,
@@ -41,11 +35,22 @@ import {
   setStudentToken,
 } from './utils/dbClient';
 import { BookOpen, ShieldCheck } from 'lucide-react';
-import { AdminView } from './components/AdminView';
+
+// 첫 화면(타자 필사)에 필요 없는 화면은 열 때 받습니다.
+const BookSelector = lazy(() => import('./components/BookSelector').then((m) => ({ default: m.BookSelector })));
+const Dashboard = lazy(() => import('./components/Dashboard').then((m) => ({ default: m.Dashboard })));
+const ClassLeaderboard = lazy(() => import('./components/ClassLeaderboard').then((m) => ({ default: m.ClassLeaderboard })));
+const BookReportsView = lazy(() => import('./components/BookReportsView').then((m) => ({ default: m.BookReportsView })));
+const BookReportModal = lazy(() => import('./components/BookReportModal').then((m) => ({ default: m.BookReportModal })));
+const SchoolWorksView = lazy(() => import('./components/SchoolWorksView').then((m) => ({ default: m.SchoolWorksView })));
+const RaceView = lazy(() => import('./components/RaceView').then((m) => ({ default: m.RaceView })));
+const AdminView = lazy(() => import('./components/AdminView').then((m) => ({ default: m.AdminView })));
+
+const viewLoading = <p className="py-24 text-center text-sm text-stone-500">화면을 불러오는 중...</p>;
 
 export default function App() {
   const [currentView, setCurrentView] = useState<
-    'typing' | 'books' | 'school-books' | 'dashboard' | 'leaderboard' | 'reports' | 'admin'
+    'typing' | 'books' | 'school-books' | 'race' | 'dashboard' | 'leaderboard' | 'reports' | 'admin'
   >(
     window.location.hash === '#admin' || window.location.hash === '#teacher' ? 'admin' : 'typing'
   );
@@ -81,7 +86,11 @@ export default function App() {
       }
     };
   }, []);
-  const [selectedBook, setSelectedBook] = useState<BookExcerpt>(PUBLIC_DOMAIN_BOOKS[0]);
+  const [selectedBook, setSelectedBook] = useState<BookExcerpt>(FIRST_BOOK);
+  const [books, setBooks] = useState<BookExcerpt[]>([FIRST_BOOK]);
+  useEffect(() => {
+    void loadBooks().then(setBooks).catch(() => undefined);
+  }, []);
   const [history, setHistory] = useState<TypingSessionResult[]>([]);
   const [settings, setSettings] = useState<TypingSettings>(getStoredSettings());
   const [studentProfile, setStudentProfile] = useState<StudentProfile>(getStoredStudentProfile());
@@ -198,9 +207,9 @@ export default function App() {
     };
   }, [studentProfile.schoolName, studentProfile.grade, studentProfile.classNum, staffBrowse]);
 
-  const handleStartWeaknessPractice = (mistypes?: Record<string, number>) => {
+  const handleStartWeaknessPractice = async (mistypes?: Record<string, number>) => {
     const source = mistypes && Object.keys(mistypes).length > 0 ? mistypes : collectMistypedLetters(history);
-    const drill = buildWeaknessExcerpt(source, PUBLIC_DOMAIN_BOOKS);
+    const drill = buildWeaknessExcerpt(source, await loadBooks());
     if (!drill) {
       window.alert('복습할 오타 기록이 아직 없습니다. 작품을 필사한 뒤 이용해 주세요.');
       return;
@@ -276,7 +285,7 @@ export default function App() {
     bookToReport?: BookExcerpt,
     resultToReport?: TypingSessionResult
   ) => {
-    const targetBook = bookToReport || (initialReport ? PUBLIC_DOMAIN_BOOKS.find(b => b.id === initialReport.excerptId) || selectedBook : selectedBook);
+    const targetBook = bookToReport || (initialReport ? books.find(b => b.id === initialReport.excerptId) || selectedBook : selectedBook);
     const excerptId = initialReport?.excerptId || targetBook?.id || resultToReport?.excerptId;
     const existing = initialReport || (excerptId ? reports.find((item) => item.excerptId === excerptId) : undefined);
     const canWrite =
@@ -341,9 +350,10 @@ export default function App() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col bg-[#fbfaf8] text-stone-900 font-sans-kr selection:bg-amber-100 selection:text-amber-950 ${currentView === 'admin' ? '' : 'md:pl-56'}`}>
+    <div className={`min-h-screen flex flex-col bg-[#fbfaf8] text-stone-900 font-sans-kr selection:bg-amber-100 selection:text-amber-950 ${currentView === 'admin' ? '' : 'pb-14 md:pb-0 md:pl-56'}`}>
       {currentView === 'admin' ? (
         <div className="fixed inset-0 z-[60] overflow-y-auto overflow-x-hidden">
+        <Suspense fallback={viewLoading}>
         <AdminView
           loginMode={staffLoginMode}
           onBrowseStudentView={(staff, destination = 'leaderboard') => {
@@ -399,6 +409,7 @@ export default function App() {
             setCurrentView('typing');
           }}
         />
+        </Suspense>
         </div>
       ) : (
         <>
@@ -424,6 +435,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 pb-16">
+        <Suspense fallback={viewLoading}>
         {currentView === 'typing' && (
           <TypingArea
             book={selectedBook}
@@ -439,12 +451,13 @@ export default function App() {
             assignments={assignments}
             completedExcerptIds={history.map((h) => h.excerptId)}
             reportedExcerptIds={reports.map((r) => r.excerptId)}
-            onStartAssignment={(excerptId) => {
-              const found = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === excerptId);
+            onStartAssignment={async (excerptId) => {
+              const found = (await loadBooks()).find((b) => b.id === excerptId);
               if (found) handleSelectBook(found);
               else setCurrentView('school-books');
             }}
             studentId={staffBrowse ? undefined : currentAccount?.id}
+            onOpenLogin={staffBrowse || currentAccount ? undefined : () => handleOpenAuthModal('login')}
           />
         )}
 
@@ -466,7 +479,39 @@ export default function App() {
           />
         )}
 
-        {currentView === 'leaderboard' && (
+        {currentView === 'race' && (
+          <RaceView
+            role={staffBrowse ? 'staff' : currentAccount ? 'student' : 'guest'}
+            studentId={currentAccount?.id}
+            schoolName={studentProfile.schoolName}
+            onOpenLogin={() => handleOpenAuthModal('login')}
+          />
+        )}
+
+        {currentView === 'leaderboard' && !studentProfile.schoolName && (
+          <div className="max-w-xl mx-auto px-4 py-10 text-center">
+            <h1 className="font-batang text-2xl sm:text-3xl font-bold text-stone-900">반별 순위표</h1>
+            <p className="mt-3 text-stone-600">로그인하면 우리 반 순위와 내 점수를 볼 수 있습니다.</p>
+            <div className="mt-6 flex flex-col sm:flex-row justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenAuthModal('login')}
+                className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold"
+              >
+                학생 로그인
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAuthModal('register')}
+                className="px-6 py-3 rounded-xl bg-white border border-stone-300 hover:border-stone-500 text-stone-800 font-semibold"
+              >
+                처음이에요 (가입)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {currentView === 'leaderboard' && studentProfile.schoolName && (
           <ClassLeaderboard
             currentProfile={studentProfile}
             userHistory={history}
@@ -487,7 +532,7 @@ export default function App() {
           <BookReportsView
             reports={reports}
             studentProfile={studentProfile}
-            books={PUBLIC_DOMAIN_BOOKS}
+            books={books}
             history={history}
             onOpenReportModal={(report, book) => handleOpenReportModal(report, book)}
             onRefreshReports={() => {
@@ -514,7 +559,7 @@ export default function App() {
             onStartWeaknessPractice={() => handleStartWeaknessPractice()}
             reports={reports}
             onWriteReport={(record) => {
-              const matchedBook = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === record.excerptId);
+              const matchedBook = books.find((b) => b.id === record.excerptId);
               handleOpenReportModal(
                 reports.find((item) => item.excerptId === record.excerptId),
                 matchedBook,
@@ -523,6 +568,7 @@ export default function App() {
             }}
           />
         )}
+        </Suspense>
       </main>
 
       {/* Student Authentication Modal (학교명/학년도/학년/반/번호/성명 로그인 및 회원가입) */}
@@ -544,15 +590,19 @@ export default function App() {
       />
 
       {/* Book Report Writing & PDF Print Modal */}
-      <BookReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        book={reportModalData.book || selectedBook}
-        typingResult={reportModalData.typingResult}
-        studentProfile={studentProfile}
-        initialReport={reportModalData.initialReport}
-        onSaveSuccess={handleSaveReportSuccess}
-      />
+      {isReportModalOpen && (
+        <Suspense fallback={null}>
+          <BookReportModal
+            isOpen
+            onClose={() => setIsReportModalOpen(false)}
+            book={reportModalData.book || selectedBook}
+            typingResult={reportModalData.typingResult}
+            studentProfile={studentProfile}
+            initialReport={reportModalData.initialReport}
+            onSaveSuccess={handleSaveReportSuccess}
+          />
+        </Suspense>
+      )}
 
       {/* Literary & Copyright Footer */}
       <footer className="bg-stone-900 text-stone-400 text-xs py-8 border-t border-stone-800">

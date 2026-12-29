@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { BookReport, StudentProfile, BookExcerpt, TypingSessionResult } from '../types';
 import { deleteStoredBookReport, getCurrentStudentAccount } from '../utils/storage';
 import { apiDeleteReport } from '../utils/dbClient';
-import { isWorkCompleted } from '../data/books';
+import { isWorkCompleted } from '../data/firstBook';
 import {
   FileText,
   Printer,
@@ -183,7 +183,7 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
                     </span>
                     <span className="text-xs text-stone-400">{report.author}</span>
                   </div>
-                  <span className="text-[11px] font-mono text-stone-500 shrink-0">
+                  <span className="text-xs font-mono text-stone-500 shrink-0">
                     {new Date(report.createdAt).toLocaleDateString('ko-KR')}
                   </span>
                 </div>
@@ -206,13 +206,13 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
                     ))}
                   </div>
                   <span className="font-mono text-stone-400">
-                    타수: {report.cpm} CPM ({report.accuracy}%)
+                    타수: {report.cpm}타/분 ({report.accuracy}%)
                   </span>
                 </div>
 
                 {/* Memorable Quote Preview */}
                 {report.memorableQuote && (
-                  <div className="bg-stone-800/60 border border-stone-800 rounded-xl p-2.5 mb-3 text-xs text-amber-200/90 font-batang italic line-clamp-2">
+                  <div className="bg-stone-800/60 border border-stone-800 rounded-xl p-2.5 mb-3 text-xs text-amber-200/90 font-batang line-clamp-2">
                     "{report.memorableQuote}"
                   </div>
                 )}
@@ -227,13 +227,13 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
                     <div className="flex items-center gap-1.5 text-rose-300 font-semibold mb-0.5">
                       <span>선생님 확인</span>
                       {report.teacherStamp && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-xs">
                           {report.teacherStamp}
                         </span>
                       )}
                     </div>
                     {report.teacherComment && (
-                      <p className="text-stone-300 text-[11px] line-clamp-2">{report.teacherComment}</p>
+                      <p className="text-stone-300 text-xs line-clamp-2">{report.teacherComment}</p>
                     )}
                   </div>
                 )}
@@ -241,7 +241,7 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
 
               {/* Bottom Actions */}
               <div className="pt-3 border-t border-stone-800/80 flex items-center justify-between gap-2">
-                <div className="text-[11px] text-stone-500 font-mono">
+                <div className="text-xs text-stone-500 font-mono">
                   {report.content.length}자
                 </div>
 
@@ -293,7 +293,7 @@ export const BookReportsView: React.FC<BookReportsViewProps> = ({
                     className="w-full text-left px-3 py-2.5 rounded-xl border border-stone-800 hover:border-amber-500/50 hover:bg-amber-500/10 text-stone-200 text-sm"
                   >
                     <span className="font-batang font-bold">{book.title}</span>
-                    <span className="block text-[11px] text-stone-400 mt-0.5">
+                    <span className="block text-xs text-stone-400 mt-0.5">
                       《{book.bookTitle}》 · {book.author}
                       {reports.some((item) => item.excerptId === book.id) ? ' · 기존 독후감 수정' : ''}
                     </span>

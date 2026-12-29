@@ -47,6 +47,15 @@ import {
   deleteAssignment,
   type AdminAccount,
 } from './db';
+import {
+  createRaceRoom,
+  deleteRaceRoom,
+  getRaceState,
+  listRaceRooms,
+  startRaceRound,
+  stopRaceRound,
+  syncRace,
+} from './race';
 import { expandSchoolName, sameSchool } from '../src/utils/schoolName';
 import { readStudentToken, signStudentToken } from './adminAuth.js';
 
@@ -1031,6 +1040,93 @@ app.delete(
     const schoolFilter = staff.role === 'admin' ? undefined : staff.schoolName;
     const result = await deleteAssignment(id, schoolFilter);
     res.status(result.success ? 200 : 400).json(result);
+  })
+);
+
+async function requireRaceTeacher(req: express.Request, res: express.Response) {
+  const staff = await requireStaff(req, res);
+  if (!staff) return null;
+  if (staff.role === 'admin') {
+    res.status(403).json({ success: false, message: '대결방은 선생님 계정으로 열 수 있습니다.' });
+    return null;
+  }
+  return staff;
+}
+
+function sendRace(res: express.Response, result: { success: boolean; status?: number }): void {
+  res.status(result.success ? 200 : result.status || 400).json(result);
+}
+
+app.get(
+  '/api/race-rooms',
+  asyncRoute(async (req, res) => {
+    const student = readStudentToken(readToken(req));
+    if (student) {
+      const account = await getStudentById(student.studentId);
+      res.json({ success: true, rooms: account ? await listRaceRooms(account.schoolName) : [] });
+      return;
+    }
+    const staff = await requireRaceTeacher(req, res);
+    if (!staff) return;
+    const id = String(req.query.id || '');
+    if (id) {
+      sendRace(res, await getRaceState(id, staff));
+      return;
+    }
+    const owner = staff.role === 'school_admin' ? undefined : staff.username;
+    res.json({ success: true, rooms: await listRaceRooms(staff.schoolName, owner) });
+  })
+);
+
+app.post(
+  '/api/race-rooms',
+  asyncRoute(async (req, res) => {
+    const staff = await requireRaceTeacher(req, res);
+    if (!staff) return;
+    sendRace(res, await createRaceRoom(staff, String(req.body?.title || '')));
+  })
+);
+
+app.patch(
+  '/api/race-rooms',
+  asyncRoute(async (req, res) => {
+    const staff = await requireRaceTeacher(req, res);
+    if (!staff) return;
+    const id = String(req.query.id || '');
+    sendRace(
+      res,
+      req.body?.action === 'stop'
+        ? await stopRaceRound(id, staff)
+        : await startRaceRound(id, staff, String(req.body?.sentence || ''), Number(req.body?.timeLimit))
+    );
+  })
+);
+
+app.delete(
+  '/api/race-rooms',
+  asyncRoute(async (req, res) => {
+    const staff = await requireRaceTeacher(req, res);
+    if (!staff) return;
+    sendRace(res, await deleteRaceRoom(String(req.query.id || ''), staff));
+  })
+);
+
+app.post(
+  '/api/race-sync',
+  asyncRoute(async (req, res) => {
+    const student = readStudentToken(readToken(req));
+    if (!student) {
+      res.status(401).json({ success: false, message: '학생 로그인이 필요합니다.' });
+      return;
+    }
+    sendRace(
+      res,
+      await syncRace(student.studentId, String(req.body?.roomId || ''), {
+        round: Number(req.body?.round || 0),
+        typed: typeof req.body?.typed === 'string' ? req.body.typed : undefined,
+        done: req.body?.done === true,
+      })
+    );
   })
 );
 

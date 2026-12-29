@@ -10,7 +10,7 @@ import { BookReportPrintSheet } from './BookReportPrintSheet';
 import { saveStoredBookReport, getCurrentStudentAccount } from '../utils/storage';
 import { apiSaveReport } from '../utils/dbClient';
 import { getParagraphNotes } from '../utils/paragraphNotes';
-import { getTypingSentences } from '../data/books';
+import { getTypingSentences } from '../data/firstBook';
 import {
   BookOpen,
   Printer,
@@ -299,7 +299,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                 <div className="flex items-center gap-3 text-stone-300 font-mono">
                   <span className="flex items-center gap-1">
                     <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    {currentCpm} CPM
+                    {currentCpm}타/분
                   </span>
                   <span className="flex items-center gap-1">
                     <Target className="w-3.5 h-3.5 text-emerald-400" />
@@ -363,7 +363,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                     <span>가장 마음에 와닿은 문장 (필사 구절에서 선택 또는 직접 입력)</span>
                   </label>
                   {book && book.sentences.length > 0 && (
-                    <span className="text-[11px] text-stone-400">
+                    <span className="text-xs text-stone-400">
                       아래 문장을 클릭하면 바로 입력됩니다.
                     </span>
                   )}
@@ -381,7 +381,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                             type="button"
                             key={idx}
                             onClick={() => setMemorableQuote(sent)}
-                            className="text-[11px] text-left px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700/70 text-stone-300 transition-colors truncate max-w-full font-batang"
+                            className="text-xs text-left px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700/70 text-stone-300 transition-colors truncate max-w-full font-batang"
                             title={sent}
                           >
                             "{sent}"
@@ -397,7 +397,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                   value={memorableQuote}
                   onChange={(e) => setMemorableQuote(e.target.value)}
                   placeholder="작품 속에서 가장 감명 깊었던 문장을 적어보세요."
-                  className="w-full bg-stone-900 border border-stone-700 rounded-xl p-3 text-sm text-amber-200 placeholder-stone-500 focus:outline-none focus:border-amber-500 font-batang italic leading-relaxed"
+                  className="w-full bg-stone-900 border border-stone-700 rounded-xl p-3 text-sm text-amber-200 placeholder-stone-500 focus:outline-none focus:border-amber-500 font-batang leading-relaxed"
                 />
               </div>
 
@@ -412,7 +412,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                       type="button"
                       key={starter.label}
                       onClick={() => setQuoteReason((prev) => appendWritingHelp(prev, starter.text))}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700 text-stone-300"
+                      className="text-xs px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700 text-stone-300"
                     >
                       {starter.label} 넣기
                     </button>
@@ -430,13 +430,13 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
               <div>
                 <label className="block text-xs font-bold text-stone-300 mb-1.5">필사 중 남긴 한 줄 감상</label>
                 {paragraphNotes.length === 0 ? (
-                  <p className="text-[11px] text-stone-500 bg-stone-900/60 border border-stone-800 rounded-xl px-3 py-2">
+                  <p className="text-xs text-stone-500 bg-stone-900/60 border border-stone-800 rounded-xl px-3 py-2">
                     긴 작품을 10문장(한 문단)씩 필사하면 짧은 느낌을 남길 수 있고, 그 내용이 이 보고서에 실립니다.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {paragraphNotes.map((item, index) => (
-                      <label key={`${item.from}-${item.to}`} className="block text-[11px] text-stone-400">
+                      <label key={`${item.from}-${item.to}`} className="block text-xs text-stone-400">
                         {item.from}~{item.to}문장
                         <input
                           value={item.note}
@@ -465,12 +465,12 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowHelperTips(!showHelperTips)}
-                      className="text-[11px] text-amber-400 hover:text-amber-300 flex items-center gap-1 underline underline-offset-2"
+                      className="text-xs text-amber-400 hover:text-amber-300 flex items-center gap-1 underline underline-offset-2"
                     >
                       <HelpCircle className="w-3 h-3" />
                       <span>{showHelperTips ? '작성 도움말 닫기' : '무엇을 쓸지 막막할 때?'}</span>
                     </button>
-                    <span className="text-[11px] font-mono text-stone-400">
+                    <span className="text-xs font-mono text-stone-400">
                       {content.length}자
                     </span>
                   </div>
@@ -488,7 +488,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                           type="button"
                           key={starter.label}
                           onClick={() => setContent((prev) => appendWritingHelp(prev, starter.text))}
-                          className="px-2.5 py-1 rounded-lg bg-stone-900/70 hover:bg-amber-500/20 border border-amber-500/30 text-amber-100 text-[11px] font-medium"
+                          className="px-2.5 py-1 rounded-lg bg-stone-900/70 hover:bg-amber-500/20 border border-amber-500/30 text-amber-100 text-xs font-medium"
                         >
                           {starter.label} 문장 넣기
                         </button>
@@ -503,13 +503,13 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                           if (content.trim() && !window.confirm('지금 쓴 본문을 초안 틀로 바꿀까요?')) return;
                           setContent(draft);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-bold"
+                        className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold"
                       >
                         <Sparkles className="w-3 h-3 inline mr-1 -mt-0.5" />
                         서론·본론·결론 초안 넣기
                       </button>
                     </div>
-                    <ul className="list-disc list-inside space-y-1 text-stone-300 text-[11px] leading-relaxed">
+                    <ul className="list-disc list-inside space-y-1 text-stone-300 text-xs leading-relaxed">
                       <li>
                         <strong>손끝으로 느낀 생각:</strong> 눈으로 읽을 때와 타자로 한 글자씩 칠 때 문장의 느낌이 어떻게 달랐나요?
                       </li>
@@ -543,7 +543,7 @@ export const BookReportModal: React.FC<BookReportModalProps> = ({
                       type="button"
                       key={starter.label}
                       onClick={() => setPersonalTakeaway((prev) => appendWritingHelp(prev, starter.text))}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700 text-stone-300"
+                      className="text-xs px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-amber-500/20 hover:text-amber-300 border border-stone-700 text-stone-300"
                     >
                       {starter.label} 넣기
                     </button>

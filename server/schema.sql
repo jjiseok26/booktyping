@@ -144,3 +144,28 @@ CREATE TABLE IF NOT EXISTS class_assignments (
 );
 CREATE INDEX IF NOT EXISTS idx_assignments_school ON class_assignments (school_name, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS race_rooms (
+  id TEXT PRIMARY KEY,
+  school_name TEXT NOT NULL,
+  teacher_username TEXT NOT NULL,
+  title TEXT NOT NULL,
+  sentence TEXT NOT NULL DEFAULT '',
+  round INTEGER NOT NULL DEFAULT 0,
+  time_limit INTEGER NOT NULL DEFAULT 60,
+  started_at BIGINT NOT NULL DEFAULT 0,
+  ends_at BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS race_entries (
+  room_id TEXT NOT NULL REFERENCES race_rooms(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  round INTEGER NOT NULL DEFAULT 0,
+  typed TEXT NOT NULL DEFAULT '',
+  strokes INTEGER NOT NULL DEFAULT 0,
+  accuracy INTEGER NOT NULL DEFAULT 0,
+  elapsed_ms INTEGER NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0,
+  last_seen BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (room_id, student_id)
+);

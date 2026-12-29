@@ -7,6 +7,7 @@ import {
   TypingProgress,
   TypingSessionResult,
 } from '../types';
+import type { RaceRoomSummary, RaceState } from './race';
 
 type ApiResult<T> = T & { success?: boolean; message?: string };
 
@@ -25,7 +26,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T
   });
   const data = (await response.json().catch(() => ({}))) as ApiResult<T>;
   if (!response.ok) {
-    throw new Error(data.message || '요청에 실패했습니다.');
+    throw Object.assign(new Error(data.message || '요청에 실패했습니다.'), { status: response.status });
   }
   return data;
 }
@@ -661,4 +662,44 @@ export async function apiAdminDeleteAssignment(id: string): Promise<ClassAssignm
     { method: 'DELETE' }
   );
   return data.assignments || [];
+}
+
+export async function apiListRaceRooms(asStaff: boolean): Promise<RaceRoomSummary[]> {
+  const data = await (asStaff ? adminRequest : request)<{ rooms?: RaceRoomSummary[] }>('/api/race-rooms');
+  return data.rooms || [];
+}
+
+export async function apiCreateRaceRoom(title: string): Promise<RaceRoomSummary> {
+  const data = await adminRequest<{ room: RaceRoomSummary }>('/api/race-rooms', {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  });
+  return data.room;
+}
+
+export async function apiGetRaceState(id: string): Promise<RaceState> {
+  return adminRequest<RaceState>(`/api/race-rooms?id=${encodeURIComponent(id)}`);
+}
+
+export async function apiControlRace(
+  id: string,
+  payload: { action: 'start'; sentence: string; timeLimit: number } | { action: 'stop' }
+): Promise<RaceState> {
+  return adminRequest<RaceState>(`/api/race-rooms?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiDeleteRaceRoom(id: string): Promise<void> {
+  await adminRequest(`/api/race-rooms?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function apiSyncRace(payload: {
+  roomId: string;
+  round?: number;
+  typed?: string;
+  done?: boolean;
+}): Promise<RaceState> {
+  return request<RaceState>('/api/race-sync', { method: 'POST', body: JSON.stringify(payload) });
 }

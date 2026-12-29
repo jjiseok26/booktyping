@@ -3,8 +3,8 @@
 @layer base {
   :root {
     --font-batang: 'Gowun Batang', serif;
-    --font-pretendard: 'Pretendard', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-pretendard: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', monospace;
   }
 
   body {
@@ -31,11 +31,16 @@
 }
 
 .font-sans-kr {
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-pretendard);
 }
 
 .font-mono-kr {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
+}
+
+/* 글자를 입력하는 동안에는 휴대폰 아래 메뉴를 숨겨 자리를 넓힙니다. */
+body:has(input:focus, textarea:focus) .mobile-tabbar {
+  display: none;
 }
 
 /* Custom smooth scrollbar */
