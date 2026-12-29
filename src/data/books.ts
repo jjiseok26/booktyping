@@ -5,6 +5,7 @@ import { MIDDLE_SCHOOL_EXTRA_BOOKS } from './middleSchoolBooks';
 import { HIGH_SCHOOL_EXTRA_BOOKS } from './highSchoolBooks';
 import { EXTRA_TYPING_SENTENCES } from './extraPassages';
 import { FIRST_BOOK } from './firstBook';
+import wikisourceBooks from './wikisourceBooks.json';
 
 /** 학교 필사에 맞지 않거나(성인·과도한 폭력) 한국에서 저작권이 남은 작품 */
 const NOT_FOR_MIDDLE_SCHOOL = new Set([
@@ -993,6 +994,8 @@ const BOOK_CATALOG: BookExcerpt[] = [
   ...ADDITIONAL_PUBLIC_DOMAIN_BOOKS,
   ...MIDDLE_SCHOOL_EXTRA_BOOKS,
   ...HIGH_SCHOOL_EXTRA_BOOKS,
+  // 위키문헌 원문에서 옮긴 작품. 한자는 한글 독음으로 바꾸고 옛 표기는 살림
+  ...(wikisourceBooks as BookExcerpt[]),
 ];
 
 export const PUBLIC_DOMAIN_BOOKS: BookExcerpt[] = BOOK_CATALOG
