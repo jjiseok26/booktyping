@@ -20,7 +20,7 @@ import {
   RANKING_MIN_ACCURACY,
   toKstDateKey,
 } from '../src/utils/storage';
-import { normalizeTypingText } from '../src/utils/hangul';
+import { normalizeTypingText, stripHanja } from '../src/utils/hangul';
 import {
   DEFAULT_ADMIN_PASSWORD,
   DEFAULT_ADMIN_USERNAME,
@@ -94,9 +94,7 @@ function sqlitePath(): string {
 }
 
 let sqliteDb: DatabaseSync | null = null;
-let schemaReady = false;
-let seedingAdmin = false;
-let adminSeeded = false;
+let schemaReady: Promise<void> | null = null;
 
 function getSqlite(): DatabaseSync {
   if (!sqliteDb) {
@@ -143,39 +141,49 @@ export async function run(sql: string, params: unknown[] = []): Promise<void> {
   await execParams(sql, params);
 }
 
-async function ensureSchema(): Promise<void> {
-  if (!schemaReady) {
-    if (usePostgres()) {
-      const { neon } = await import('@neondatabase/serverless');
-      const sqlFn = neon(process.env.DATABASE_URL || process.env.POSTGRES_URL || '');
-      for (const statement of splitStatements(SCHEMA)) {
-        try {
-          await sqlFn.query(statement);
-        } catch {
-          // already exists, or a unique index is blocked by older duplicate rows
-        }
-      }
-    } else {
-      for (const statement of splitStatements(SCHEMA)) {
-        try {
-          getSqlite().exec(statement);
-        } catch {
-          // already exists
-        }
-      }
-    }
-    schemaReady = true;
-    await migrateDecryptAtRest();
-    await migrateExtraColumns();
-  }
-  if (seedingAdmin || adminSeeded) return;
-  seedingAdmin = true;
+/** 동시에 들어온 요청은 같은 준비 작업을 함께 기다립니다. */
+function ensureSchema(): Promise<void> {
+  schemaReady ??= prepareSchema().catch((error) => {
+    schemaReady = null;
+    throw error;
+  });
+  return schemaReady;
+}
+
+/**
+ * 표를 만들고 옛 자료를 고치는 일은 오래 걸리므로, 끝낸 버전을 DB에 적어 두고 다음부터는 건너뜁니다.
+ * 버전은 아래 작업들의 코드로 만들어지므로, 내용을 고치면 배포 후 한 번 저절로 다시 실행됩니다.
+ */
+async function prepareSchema(): Promise<void> {
+  const version = hashToken([SCHEMA, migrateDecryptAtRest, migrateExtraColumns].join('\n'));
   try {
-    await seedDefaultAdmin();
-    adminSeeded = true;
-  } finally {
-    seedingAdmin = false;
+    const rows = await queryRaw('SELECT value FROM app_meta WHERE name = ?', ['schema_version']);
+    if (rows[0]?.value === version) return;
+  } catch {
+    // 처음 실행하는 DB에는 app_meta 표가 없습니다.
   }
+
+  for (const statement of splitStatements(SCHEMA)) {
+    try {
+      await runRaw(statement);
+    } catch {
+      // already exists, or a unique index is blocked by older duplicate rows
+    }
+  }
+  await migrateDecryptAtRest();
+  const complete = await migrateExtraColumns();
+  await seedDefaultAdmin();
+  if (!complete) return;
+  await runRaw('CREATE TABLE IF NOT EXISTS app_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  await execParams(
+    'INSERT INTO app_meta (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value',
+    ['schema_version', version]
+  );
+}
+
+/** 로그인 화면이 열릴 때 서버와 DB를 미리 깨워 둡니다. */
+export async function warmUp(): Promise<void> {
+  await query('SELECT 1 AS ok');
 }
 
 export function buildStudentAccountId(
@@ -223,9 +231,9 @@ function mapSession(row: SqlRow): TypingSessionResult {
     id: String(row.id),
     timestamp: Number(row.created_at),
     excerptId: String(row.excerpt_id),
-    bookTitle: String(row.book_title),
-    author: String(row.author),
-    excerptTitle: String(row.excerpt_title),
+    bookTitle: stripHanja(String(row.book_title)),
+    author: stripHanja(String(row.author)),
+    excerptTitle: stripHanja(String(row.excerpt_title)),
     cpm: Number(row.cpm),
     wpm: Number(row.wpm),
     peakCpm: Number(row.peak_cpm),
@@ -254,9 +262,9 @@ function mapReport(row: SqlRow): BookReport {
     id: String(row.id),
     createdAt: Number(row.created_at),
     excerptId: String(row.excerpt_id),
-    bookTitle: String(row.book_title),
-    author: String(row.author),
-    excerptTitle: String(row.excerpt_title),
+    bookTitle: stripHanja(String(row.book_title)),
+    author: stripHanja(String(row.author)),
+    excerptTitle: stripHanja(String(row.excerpt_title)),
     studentProfile: {
       schoolYear: '',
       schoolName: '',
@@ -292,7 +300,8 @@ function parseParagraphNotes(value: unknown): BookReport['paragraphNotes'] {
   }
 }
 
-async function migrateExtraColumns(): Promise<void> {
+/** 필요한 열이 모두 있으면 true. 연결 문제로 일부가 빠졌으면 다음에 다시 실행하도록 false를 돌려줍니다. */
+async function migrateExtraColumns(): Promise<boolean> {
   const statements = [
     `CREATE TABLE IF NOT EXISTS teachers (
       id TEXT PRIMARY KEY,
@@ -360,14 +369,14 @@ async function migrateExtraColumns(): Promise<void> {
     // duplicates may exist until the next save upserts them
   }
   try {
-    const sessionRows = await query(
+    const sessionRows = await queryRaw(
       'SELECT id, student_id, excerpt_id FROM typing_sessions ORDER BY created_at DESC, id ASC'
     );
     const seenSessions = new Set<string>();
     for (const row of sessionRows) {
       const key = `${row.student_id}\t${row.excerpt_id}`;
       if (seenSessions.has(key)) {
-        await run('DELETE FROM typing_sessions WHERE id = ?', [String(row.id)]);
+        await execParams('DELETE FROM typing_sessions WHERE id = ?', [String(row.id)]);
       } else {
         seenSessions.add(key);
       }
@@ -432,6 +441,15 @@ async function migrateExtraColumns(): Promise<void> {
       }
     }
   }
+  try {
+    for (const sql of teacherAlters) {
+      const [, table, column] = /ALTER TABLE (\w+) ADD COLUMN (\w+)/.exec(sql) || [];
+      await queryRaw(`SELECT ${column} FROM ${table} LIMIT 1`);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function runRaw(sql: string): Promise<void> {
@@ -452,9 +470,9 @@ function openRowStrings(row: SqlRow): SqlRow {
   return next;
 }
 
-async function updateRow(table: string, pk: string, currentPk: string, next: SqlRow): Promise<void> {
+async function updateRow(table: string, pk: string, currentPk: string, row: SqlRow, next: SqlRow): Promise<void> {
+  if (Object.keys(next).every((column) => next[column] === row[column])) return;
   const columns = Object.keys(next);
-  if (columns.length === 0) return;
   const assignments = columns.map((column) => `${column} = ?`).join(', ');
   await execParams(`UPDATE ${table} SET ${assignments} WHERE ${pk} = ?`, [
     ...columns.map((column) => next[column]),
@@ -473,20 +491,21 @@ async function migrateDecryptAtRest(): Promise<void> {
         await execParams('UPDATE book_reports SET student_id = ? WHERE student_id = ?', [plainId, storedId]);
         await execParams('UPDATE typing_progress SET student_id = ? WHERE student_id = ?', [plainId, storedId]);
       }
-      await updateRow('students', 'id', storedId, { ...openRowStrings(row), id: plainId });
+      await updateRow('students', 'id', storedId, row, { ...openRowStrings(row), id: plainId });
     }
 
     for (const table of ['typing_sessions', 'book_reports', 'teachers', 'admins'] as const) {
       const rows = await queryRaw(`SELECT * FROM ${table}`);
       for (const row of rows) {
         const storedId = String(row.id);
-        await updateRow(table, 'id', storedId, openRowStrings(row));
+        await updateRow(table, 'id', storedId, row, openRowStrings(row));
       }
     }
 
     const progressRows = await queryRaw('SELECT * FROM typing_progress');
     for (const row of progressRows) {
       const opened = openRowStrings(row);
+      if (Object.keys(opened).every((column) => opened[column] === row[column])) continue;
       await execParams(
         `UPDATE typing_progress
          SET student_id = ?, excerpt_id = ?, user_input = ?, payload = ?
@@ -498,7 +517,7 @@ async function migrateDecryptAtRest(): Promise<void> {
     const adminSessions = await queryRaw('SELECT * FROM admin_sessions');
     for (const row of adminSessions) {
       const storedToken = String(row.token_hash);
-      await updateRow('admin_sessions', 'token_hash', storedToken, openRowStrings(row));
+      await updateRow('admin_sessions', 'token_hash', storedToken, row, openRowStrings(row));
     }
   } catch {
     // plaintext databases and missing optional tables are left as-is
@@ -1218,10 +1237,10 @@ function hashToken(token: string): string {
 }
 
 async function seedDefaultAdmin(): Promise<void> {
-  const existing = await query('SELECT id FROM admins LIMIT 1');
+  const existing = await queryRaw('SELECT id FROM admins LIMIT 1');
   if (existing[0]) return;
   const now = Date.now();
-  await run(
+  await execParams(
     `INSERT INTO admins (id, username, password_hash, created_at, last_login_at)
      VALUES (?, ?, ?, ?, ?)`,
     ['admin-default', DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), now, now]
@@ -1737,14 +1756,15 @@ export async function listAllStudents(scope?: StaffScope | string): Promise<Admi
     `SELECT
       s.id, s.school_year, s.school_name, s.grade, s.class_num, s.student_num, s.name,
       s.created_at, s.last_login_at, s.approved,
-      COUNT(DISTINCT ts.id) AS session_count,
-      COUNT(DISTINCT br.id) AS report_count,
-      COALESCE(SUM(ts.total_chars), 0) AS total_chars
+      COALESCE(ts.session_count, 0) AS session_count,
+      COALESCE(br.report_count, 0) AS report_count,
+      COALESCE(ts.total_chars, 0) AS total_chars
      FROM students s
-     LEFT JOIN typing_sessions ts ON ts.student_id = s.id
-     LEFT JOIN book_reports br ON br.student_id = s.id
+     LEFT JOIN (
+       SELECT student_id, COUNT(*) AS session_count, SUM(total_chars) AS total_chars FROM typing_sessions GROUP BY student_id
+     ) ts ON ts.student_id = s.id
+     LEFT JOIN (SELECT student_id, COUNT(*) AS report_count FROM book_reports GROUP BY student_id) br ON br.student_id = s.id
      ${filter.sql}
-     GROUP BY s.id, s.school_year, s.school_name, s.grade, s.class_num, s.student_num, s.name, s.created_at, s.last_login_at, s.approved
      ORDER BY s.approved ASC, s.school_name, s.grade, s.class_num, s.student_num`,
     filter.params
   );
@@ -1754,6 +1774,49 @@ export async function listAllStudents(scope?: StaffScope | string): Promise<Admi
     reportCount: Number(row.report_count),
     totalChars: Number(row.total_chars),
   }));
+}
+
+/** 가입 승인을 기다리는 학생만 가볍게 불러옵니다. 화면에서 몇 초마다 확인할 때 씁니다. */
+export async function listPendingStudents(scope?: StaffScope): Promise<AdminStudentRow[]> {
+  const filter = staffFilter('s', scope);
+  const rows = await query(
+    `SELECT s.* FROM students s ${filter.sql || ' WHERE '} ${filter.sql ? 'AND' : ''} s.approved = 0
+     ORDER BY s.school_name, s.grade, s.class_num, s.student_num`,
+    filter.params
+  );
+  return rows.map((row) => ({ ...mapStudent(row), sessionCount: 0, reportCount: 0, totalChars: 0 }));
+}
+
+/** 권한 범위 안에서 승인을 기다리는 학생만 한꺼번에 승인합니다. */
+export async function approveStudents(ids: string[], scope?: StaffScope): Promise<number> {
+  const wanted = new Set(ids);
+  const targets = (await listPendingStudents(scope)).filter((student) => wanted.has(student.id));
+  if (targets.length === 0) return 0;
+  await run(
+    `UPDATE students SET approved = 1 WHERE id IN (${targets.map(() => '?').join(', ')})`,
+    targets.map((student) => student.id)
+  );
+  return targets.length;
+}
+
+/** 과제 작품을 필사했거나 독후감을 낸 학생. 값은 "작품id<탭>학생id"입니다. */
+export async function listAssignmentProgress(
+  excerptIds: string[],
+  scope?: StaffScope
+): Promise<{ typed: string[]; reported: string[] }> {
+  const ids = [...new Set(excerptIds)];
+  if (ids.length === 0) return { typed: [], reported: [] };
+  const filter = staffFilter('s', scope);
+  const find = async (table: 'typing_sessions' | 'book_reports') =>
+    (
+      await query(
+        `SELECT DISTINCT t.excerpt_id, t.student_id FROM ${table} t JOIN students s ON s.id = t.student_id
+         ${filter.sql || ' WHERE '} ${filter.sql ? 'AND' : ''} t.excerpt_id IN (${ids.map(() => '?').join(', ')})`,
+        [...filter.params, ...ids]
+      )
+    ).map((row) => `${row.excerpt_id}\t${row.student_id}`);
+  const [typed, reported] = await Promise.all([find('typing_sessions'), find('book_reports')]);
+  return { typed, reported };
 }
 
 export async function deleteStudentAccount(id: string): Promise<void> {
@@ -2246,9 +2309,7 @@ export async function deleteAssignment(
 }
 
 export function resetSchemaCache(): void {
-  schemaReady = false;
-  seedingAdmin = false;
-  adminSeeded = false;
+  schemaReady = null;
   sqliteDb?.close();
   sqliteDb = null;
 }

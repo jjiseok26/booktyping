@@ -1,5 +1,5 @@
 import { BookExcerpt } from '../types';
-import { normalizeTypingText } from '../utils/hangul';
+import { cleanPassage } from '../utils/hangul';
 
 /** 첫 화면에 바로 띄우는 작품. 전체 서재(books.ts)는 용량이 커서 loadBooks로 나중에 받습니다. */
 export const FIRST_BOOK: BookExcerpt = {
@@ -45,7 +45,7 @@ export function loadBooks(): Promise<BookExcerpt[]> {
 
 export function getTypingSentences(book: BookExcerpt): string[] {
   const raw = book.fullSentences && book.fullSentences.length > 0 ? book.fullSentences : book.sentences;
-  return raw.map((sentence) => normalizeTypingText(sentence)).filter((sentence) => sentence.length > 0);
+  return raw.map(cleanPassage).filter((sentence) => sentence.length > 0);
 }
 
 export function isWorkCompleted(history: { excerptId: string }[], excerptId: string): boolean {

@@ -21,6 +21,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { FontFamily, FontSize, SoundType, TypingSettings, StudentProfile, StudentAccount } from '../types';
+import { playEffect, playKeySound } from '../utils/sound';
 
 type AppView = 'typing' | 'books' | 'school-books' | 'race' | 'dashboard' | 'leaderboard' | 'reports';
 
@@ -296,8 +297,8 @@ export const Header: React.FC<HeaderProps> = ({
                 const nextType: SoundType = settings.soundType === 'off' ? 'typewriter' : 'off';
                 onUpdateSettings({ soundType: nextType });
               }}
-              title={settings.soundType === 'off' ? '타자 소리 켜기' : '타자 소리 끄기'}
-              aria-label={settings.soundType === 'off' ? '타자 소리 켜기' : '타자 소리 끄기'}
+              title={settings.soundType === 'off' ? '소리 켜기' : '소리 끄기'}
+              aria-label={settings.soundType === 'off' ? '소리 켜기' : '소리 끄기'}
               className={`p-2 rounded-lg border transition-colors ${
                 settings.soundType !== 'off'
                   ? 'bg-stone-800 border-amber-500/40 text-amber-300'
@@ -317,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-stone-800 border border-stone-700 text-stone-300 hover:text-stone-100 text-xs font-medium"
               >
                 <Type className="w-4 h-4 text-amber-300" />
-                <span>보기 설정</span>
+                <span>설정</span>
               </button>
 
               {showSettingsDropdown && (
@@ -371,7 +372,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="py-3 border-b border-stone-700">
-                    <label className="block text-xs font-medium text-stone-400 mb-2">타자음 효과음</label>
+                    <label className="block text-xs font-medium text-stone-400 mb-2">타자 소리</label>
                     <div className="grid grid-cols-4 gap-1">
                       {[
                         { id: 'typewriter', label: '타자기' },
@@ -381,7 +382,10 @@ export const Header: React.FC<HeaderProps> = ({
                       ].map((item) => (
                         <button
                           key={item.id}
-                          onClick={() => onUpdateSettings({ soundType: item.id as SoundType })}
+                          onClick={() => {
+                            onUpdateSettings({ soundType: item.id as SoundType });
+                            playKeySound(item.id as SoundType, settings.soundVolume);
+                          }}
                           className={`py-1 px-1.5 rounded text-xs text-center border ${
                             settings.soundType === item.id
                               ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
@@ -396,8 +400,20 @@ export const Header: React.FC<HeaderProps> = ({
 
                   {settings.soundType !== 'off' && (
                     <div className="pt-3">
+                      <label className="flex items-center justify-between gap-2 text-xs text-stone-300 mb-3 cursor-pointer">
+                        알림음 (문장 완성·오타·대결)
+                        <input
+                          type="checkbox"
+                          checked={settings.soundEffects}
+                          onChange={(e) => {
+                            onUpdateSettings({ soundEffects: e.target.checked });
+                            playEffect('sentence', { ...settings, soundEffects: e.target.checked });
+                          }}
+                          className="w-4 h-4 accent-amber-500"
+                        />
+                      </label>
                       <div className="flex items-center justify-between text-xs text-stone-400 mb-1.5">
-                        <span>효과음 음량</span>
+                        <span>음량</span>
                         <span className="font-mono">{Math.round(settings.soundVolume * 100)}%</span>
                       </div>
                       <input

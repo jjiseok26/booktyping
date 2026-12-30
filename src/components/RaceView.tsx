@@ -14,6 +14,7 @@ import {
   type RaceRoomSummary,
   type RaceState,
 } from '../utils/race';
+import { playEffect, playKeySound, type SoundSettings } from '../utils/sound';
 import {
   apiControlRace,
   apiCreateRaceRoom,
@@ -30,6 +31,7 @@ interface RaceViewProps {
   role: 'staff' | 'student' | 'guest';
   studentId?: string;
   schoolName: string;
+  sound: SoundSettings;
   onOpenLogin: () => void;
 }
 
@@ -37,7 +39,7 @@ const TIME_PRESETS = [15, 30, 60, 90, 120];
 const CARD = 'bg-white border border-stone-200 rounded-3xl p-5 sm:p-6';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : '요청에 실패했습니다.');
 
-export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName, onOpenLogin }) => {
+export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName, sound, onOpenLogin }) => {
   const isStaff = role === 'staff';
   const [rooms, setRooms] = useState<RaceRoomSummary[] | null>(null);
   const [room, setRoom] = useState<RaceRoomSummary | null>(null);
@@ -90,6 +92,7 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
         isStaff={isStaff}
         studentId={studentId}
         schoolName={schoolName}
+        sound={sound}
         onLeave={leave}
       />
     );
@@ -188,12 +191,14 @@ function RaceRoomScreen({
   isStaff,
   studentId,
   schoolName,
+  sound,
   onLeave,
 }: {
   room: RaceRoomSummary;
   isStaff: boolean;
   studentId?: string;
   schoolName: string;
+  sound: SoundSettings;
   onLeave: (reason?: string) => void;
 }) {
   /** 문장을 내고 방을 닫을 수 있는 사람. 학생 방장은 진행하면서 함께 입력합니다. */
@@ -282,7 +287,30 @@ function RaceRoomScreen({
     if (phase === 'running') inputRef.current?.focus();
   }, [phase]);
 
+  const secondsLeft = room ? Math.max(0, Math.ceil((room.endsAt - now) / 1000)) : 0;
+  // 소리를 낼 순간이 바뀔 때마다 값이 달라집니다. 예: count-3, start, hurry-5, end
+  const cue =
+    phase === 'countdown' && room
+      ? `count-${Math.ceil((room.startedAt - now) / 1000)}`
+      : phase === 'running'
+        ? secondsLeft <= 5
+          ? `hurry-${secondsLeft}`
+          : 'start'
+        : phase === 'finished'
+          ? 'end'
+          : '';
+  const lastCue = useRef('');
+  useEffect(() => {
+    const previous = lastCue.current;
+    lastCue.current = cue;
+    // 이미 진행 중이거나 끝난 방에 막 들어왔을 때는 울리지 않습니다.
+    if (!cue || (!previous && !cue.startsWith('count'))) return;
+    playEffect(cue.split('-')[0] as 'count' | 'start' | 'hurry' | 'end', sound);
+    // 소리 설정만 바뀌었을 때 다시 울리지 않도록 cue만 봅니다.
+  }, [cue]);
+
   const finish = () => {
+    playEffect('sentence', sound);
     live.current.done = true;
     setSubmitted(true);
     void sync();
@@ -290,6 +318,7 @@ function RaceRoomScreen({
 
   const handleType = (value: string) => {
     if (!room || phase !== 'running' || live.current.done) return;
+    playKeySound(sound.soundType, sound.soundVolume);
     live.current.typed = value;
     setTyped(value);
     if (normalizeTypingText(value, false).slice(0, room.sentence.length) === room.sentence) finish();
@@ -325,7 +354,6 @@ function RaceRoomScreen({
     }
   };
 
-  const secondsLeft = room ? Math.max(0, Math.ceil((room.endsAt - now) / 1000)) : 0;
   const entries = state?.entries || [];
   const enoughTyped = Boolean(room) && normalizeTypingText(typed, false).length >= (room?.sentence.length || 0);
 

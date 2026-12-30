@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   LogOut,
@@ -8,7 +8,9 @@ import {
   ArrowLeft,
   Trash2,
   Lock,
-  LayoutDashboard,
+  ChevronRight,
+  ClipboardList,
+  Home,
   UserPlus,
   Pencil,
   Upload,
@@ -21,15 +23,14 @@ import {
   Search,
   Swords,
 } from 'lucide-react';
-import { BookReport, ClassAssignment, StudentAccount, TypingSessionResult } from '../types';
-import { PUBLIC_DOMAIN_BOOKS } from '../data/books';
+import { BookExcerpt, BookReport, ClassAssignment, TypingSessionResult } from '../types';
+import { loadBooks } from '../data/firstBook';
 import {
   apiAdminCreateTeacher,
   apiAdminCreateTeachers,
   apiAdminApproveTeacher,
   apiAdminDeleteReport,
   apiAdminSaveReportFeedback,
-  apiAdminListAssignments,
   apiAdminCreateAssignment,
   apiAdminDeleteAssignment,
   apiAdminDeleteSessions,
@@ -38,9 +39,10 @@ import {
   apiAdminLogin,
   apiAdminLogout,
   apiAdminMe,
-  apiAdminOverview,
-  apiAdminReports,
-  apiAdminSessions,
+  apiAdminDashboard,
+  apiAdminPending,
+  apiAdminApproveStudents,
+  apiWarmTeacherLogin,
   apiAdminStudents,
   apiCreateStudentIds,
   apiAdminTeachers,
@@ -56,6 +58,9 @@ import {
   apiCreateSchoolWork,
   apiUpdateSchoolWork,
   apiDeleteSchoolWork,
+  type AdminDashboard,
+  type AdminStudentRow as AdminStudent,
+  type AdminTeacherRow as TeacherRow,
   type SchoolWorkSummary,
   getAdminToken,
   setAdminToken,
@@ -69,18 +74,21 @@ import { BookReportPrintSheet } from './BookReportPrintSheet';
 type AdminTab = 'overview' | 'approvals' | 'students' | 'sessions' | 'reports' | 'assignments' | 'teachers' | 'works';
 type StaffRole = 'admin' | 'teacher' | 'school_admin';
 type LoginMode = 'admin' | 'teacher';
-type AdminStudent = StudentAccount & { sessionCount: number; reportCount: number; totalChars: number; approved?: boolean };
-type TeacherRow = {
-  id: string;
-  schoolName: string;
-  username: string;
-  grade: number;
-  classNum: number;
-  role: 'teacher' | 'school_admin';
-  approved?: boolean;
-  createdAt: number;
-  lastLoginAt: number;
-};
+type StaffAccount = { username: string; role?: string; schoolName?: string; grade?: number; classNum?: number };
+type NavItem = { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number };
+
+const ROW_BUTTON =
+  'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs font-medium text-stone-700 hover:border-stone-400 disabled:opacity-50';
+const ROW_APPROVE = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50';
+const ROW_DELETE = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-xs font-medium text-rose-700 hover:bg-rose-50';
+const GRADES = [1, 2, 3, 4, 5, 6];
+const CLASS_NUMS = Array.from({ length: 20 }, (_, index) => index + 1);
+const isReviewed = (report: BookReport) => Boolean(report.teacherStamp || report.reviewedAt);
+const clip = (text: string) => (
+  <span className="block max-w-44 truncate" title={text}>
+    {text}
+  </span>
+);
 
 const SCHOOL_YEAR_OPTIONS = ['2026학년도', '2027학년도', '2028학년도', '2029학년도', '2030학년도'];
 
@@ -154,6 +162,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  /** 자료를 받는 동안 0명·기록 없음으로 잘못 보이지 않게 구분합니다. */
+  const [dataState, setDataState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [progress, setProgress] = useState<AdminDashboard['progress']>({ typed: [], reported: [] });
+  const [books, setBooks] = useState<BookExcerpt[]>([]);
+  const [bookQuery, setBookQuery] = useState('');
+  const [unreviewedOnly, setUnreviewedOnly] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const mainRef = useRef<HTMLElement>(null);
   const [adminName, setAdminName] = useState<string | null>(null);
   const [staffRole, setStaffRole] = useState<StaffRole>('admin');
   const [staffSchool, setStaffSchool] = useState('');
@@ -173,7 +191,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const [filterGrade, setFilterGrade] = useState('');
   const [filterClassNum, setFilterClassNum] = useState('');
   const [filterStudentNum, setFilterStudentNum] = useState('');
-  const [overview, setOverview] = useState({ studentCount: 0, sessionCount: 0, reportCount: 0 });
   const [students, setStudents] = useState<AdminStudent[]>([]);
   const [sessions, setSessions] = useState<TypingSessionResult[]>([]);
   const [selectedSessionKeys, setSelectedSessionKeys] = useState<string[]>([]);
@@ -183,13 +200,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const [feedbackStamp, setFeedbackStamp] = useState('참 잘했어요');
   const [savingFeedback, setSavingFeedback] = useState(false);
   const [assignments, setAssignments] = useState<ClassAssignment[]>([]);
-  const [asgExcerptId, setAsgExcerptId] = useState(PUBLIC_DOMAIN_BOOKS[0]?.id || '');
+  const [asgExcerptId, setAsgExcerptId] = useState('');
   const [asgGrade, setAsgGrade] = useState('0');
   const [asgClassNum, setAsgClassNum] = useState('0');
   const [asgDueDate, setAsgDueDate] = useState('');
   const [asgRequireReport, setAsgRequireReport] = useState(false);
   const [asgNote, setAsgNote] = useState('');
+  const [asgSchool, setAsgSchool] = useState('');
   const [asgMessage, setAsgMessage] = useState('');
+  const [asgFailed, setAsgFailed] = useState(false);
   const [teachers, setTeachers] = useState<TeacherRow[]>([]);
   const [pendingTeachers, setPendingTeachers] = useState<TeacherRow[]>([]);
   const [approvalError, setApprovalError] = useState<string | null>(null);
@@ -246,26 +265,56 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   const canManageWorks = staffRole === 'teacher' || staffRole === 'school_admin';
   const canEditStudents = staffRole === 'admin' || staffRole === 'school_admin';
   const canApproveStudents = staffRole === 'admin' || staffRole === 'school_admin' || staffRole === 'teacher';
-  const consoleTitle =
-    staffRole === 'admin' ? '관리자 콘솔' : staffRole === 'school_admin' ? '학교 최고관리자 콘솔' : '담임교사 콘솔';
+  const consoleTitle = staffRole === 'admin' ? '관리자' : staffRole === 'school_admin' ? '학교 최고관리자' : '담임교사';
+  const loadingData = dataState === 'loading';
+  const hasMyClass = staffRole === 'teacher' && staffGrade > 0 && staffClassNum > 0;
 
-  const loadDashboard = async (role: StaffRole = staffRole) => {
-    const [nextOverview, nextStudents, nextSessions, nextReports, nextSchools, nextAssignments] = await Promise.all([
-      apiAdminOverview(),
-      apiAdminStudents(),
-      apiAdminSessions(),
-      apiAdminReports(),
-      apiListSchools(),
-      apiAdminListAssignments().catch(() => [] as ClassAssignment[]),
-    ]);
-    setOverview(nextOverview);
-    setStudents(nextStudents);
-    setSessions(nextSessions);
-    setReports(nextReports);
-    setSchools(nextSchools);
-    setAssignments(nextAssignments);
-    setTeachers([]);
-    setTeacherSearched(false);
+  const loadDashboard = async () => {
+    try {
+      const data = await apiAdminDashboard();
+      setStudents(data.students);
+      setSessions(data.sessions);
+      setReports(data.reports);
+      setSchools(data.schools);
+      setAssignments(data.assignments);
+      setProgress(data.progress);
+      setPendingTeachers(data.pendingTeachers);
+      setDataState('ready');
+    } catch {
+      // 이미 보이던 자료가 있으면 그대로 두고, 처음이면 다시 시도할 수 있게 알립니다.
+      setDataState((current) => (current === 'ready' ? current : 'failed'));
+    }
+  };
+
+  const goTab = (next: AdminTab) => {
+    setTab(next);
+    mainRef.current?.closest('.overflow-y-auto')?.scrollTo(0, 0);
+  };
+
+  const showMyClass = () => {
+    setFilterGrade(String(staffGrade));
+    setFilterClassNum(String(staffClassNum));
+  };
+
+  /** 로그인하거나 새로고침한 뒤 화면을 먼저 띄우고, 자료는 이어서 채웁니다. */
+  const enterConsole = (staff: StaffAccount) => {
+    const role = asStaffRole(staff.role);
+    const grade = Number(staff.grade || 0);
+    const classNum = Number(staff.classNum || 0);
+    setAdminName(staff.username);
+    setStaffRole(role);
+    setStaffSchool(staff.schoolName || '');
+    setStaffGrade(grade);
+    setStaffClassNum(classNum);
+    setTab(role === 'school_admin' ? 'approvals' : 'overview');
+    if (role === 'teacher' && grade > 0) {
+      setFilterGrade(String(grade));
+      setAsgGrade(String(grade));
+      if (classNum > 0) {
+        setFilterClassNum(String(classNum));
+        setAsgClassNum(String(classNum));
+      }
+    }
   };
 
   const searchTeachers = async () => {
@@ -289,86 +338,72 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   };
 
   useEffect(() => {
-    if (!adminName || !staffSchool || !canManageWorks) {
-      if (!isAdmin) setSchoolWorks([]);
-      return;
-    }
-    void apiListSchoolWorks(staffSchool).then(setSchoolWorks).catch(() => setSchoolWorks([]));
-  }, [adminName, staffSchool, canManageWorks, isAdmin]);
+    if (!adminName || tab !== 'works') return;
+    void (isAdmin ? apiListAllSchoolWorks() : apiListSchoolWorks(staffSchool)).then(setSchoolWorks).catch(() => setSchoolWorks([]));
+  }, [adminName, isAdmin, staffSchool, tab]);
 
+  // 작품 목록은 용량이 커서 과제를 낼 때만 받습니다.
   useEffect(() => {
-    if (!adminName || !isAdmin || tab !== 'works') return;
-    void apiListAllSchoolWorks().then(setSchoolWorks).catch(() => setSchoolWorks([]));
-  }, [adminName, isAdmin, tab]);
+    if (tab !== 'assignments' || books.length > 0) return;
+    void loadBooks()
+      .then((list) => {
+        setBooks(list);
+        setAsgExcerptId((current) => current || list[0]?.id || '');
+      })
+      .catch(() => {
+        setAsgFailed(true);
+        setAsgMessage('작품 목록을 불러오지 못했습니다. 다른 메뉴를 눌렀다가 다시 들어와 주세요.');
+      });
+  }, [tab, books.length]);
 
+  // 가입 요청은 바로 보여야 하므로 대기 중인 사람만 가볍게 자주 확인합니다.
   useEffect(() => {
-    if (!adminName) return undefined;
+    if (!adminName || dataState !== 'ready') return undefined;
     let cancelled = false;
+    let busy = false;
     const refreshPending = () => {
-      void apiAdminStudents()
+      if (document.hidden || busy) return;
+      busy = true;
+      void apiAdminPending()
         .then((next) => {
-          if (!cancelled) {
-            setStudents(next);
-            setApprovalError(null);
-          }
+          if (cancelled) return;
+          setPendingTeachers(next.teachers);
+          setStudents((current) => {
+            const waiting = new Set(next.students.map((student) => student.id));
+            const known = current.filter((student) => student.approved === false);
+            if (known.length === waiting.size && known.every((student) => waiting.has(student.id))) return current;
+            // 다른 선생님이 승인한 학생이 있으면 승인된 상태로 다시 받아 옵니다.
+            if (known.some((student) => !waiting.has(student.id))) void loadDashboard();
+            return [...next.students, ...current.filter((student) => student.approved !== false && !waiting.has(student.id))];
+          });
+          setApprovalError(null);
         })
         .catch((error) => {
           if (!cancelled) setApprovalError(error instanceof Error ? error.message : '가입 요청을 불러오지 못했습니다.');
-        });
-    };
-    refreshPending();
-    const timer = window.setInterval(refreshPending, 4000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [adminName]);
-
-  useEffect(() => {
-    if (!adminName || !canManageTeachers) return undefined;
-    let cancelled = false;
-    const refreshPendingTeachers = () => {
-      void apiAdminTeachers()
-        .then((rows) => {
-          if (!cancelled) {
-            setPendingTeachers(
-              rows.filter(
-                (teacher) =>
-                  teacher.approved === false &&
-                  (staffRole === 'admin' || sameSchool(teacher.schoolName, staffSchool))
-              )
-            );
-          }
         })
-        .catch((error) => {
-          if (!cancelled) setApprovalError(error instanceof Error ? error.message : '교사 가입 요청을 불러오지 못했습니다.');
+        .finally(() => {
+          busy = false;
         });
     };
-    refreshPendingTeachers();
-    const timer = window.setInterval(refreshPendingTeachers, 4000);
+    const timer = window.setInterval(refreshPending, 5000);
+    document.addEventListener('visibilitychange', refreshPending);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshPending);
     };
-  }, [adminName, canManageTeachers, staffRole, staffSchool]);
+  }, [adminName, dataState]);
 
   useEffect(() => {
     if (!getAdminToken()) {
       setLoading(false);
+      if (loginMode === 'teacher') apiWarmTeacherLogin();
+      void apiListSchools().then(setSchools);
       return;
     }
+    void loadDashboard();
     void apiAdminMe()
-      .then(async (data) => {
-        const nextRole = asStaffRole(data.admin.role);
-        setAdminName(data.admin.username);
-        setStaffRole(nextRole);
-        setStaffSchool(data.admin.schoolName || '');
-        setStaffGrade(Number(data.admin.grade || 0));
-        setStaffClassNum(Number(data.admin.classNum || 0));
-        if (nextRole === 'school_admin') setTab('approvals');
-        if (Number(data.admin.grade || 0) > 0) setFilterGrade(String(data.admin.grade));
-        await loadDashboard(nextRole);
-      })
+      .then((data) => enterConsole(data.admin))
       .catch(() => {
         setAdminToken(null);
         setAdminName(null);
@@ -376,9 +411,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    if (!viewingReport) return undefined;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setViewingReport(null);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [viewingReport]);
+
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+    setNotice('');
     setSubmitting(true);
     const form = new FormData(e.currentTarget);
     const nextUsername = (username || String(form.get('username') || '')).trim();
@@ -389,20 +434,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
         setError(result.message || '로그인에 실패했습니다.');
         return;
       }
-      const nextRole = asStaffRole(result.admin.role || result.role);
-      setAdminName(result.admin.username);
-      setStaffRole(nextRole);
-      setStaffSchool(result.admin.schoolName || '');
-      setStaffGrade(Number(result.admin.grade || 0));
-      setStaffClassNum(Number(result.admin.classNum || 0));
-      if (nextRole === 'school_admin') setTab('approvals');
-      if (Number(result.admin.grade || 0) > 0) setFilterGrade(String(result.admin.grade));
       setPassword('');
-      try {
-        await loadDashboard(nextRole);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '관리자 데이터를 불러오지 못했습니다.');
-      }
+      setDataState('loading');
+      void loadDashboard();
+      enterConsole({ ...result.admin, role: result.admin.role || result.role });
     } finally {
       setSubmitting(false);
     }
@@ -421,7 +456,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     setTeachers([]);
     setPendingTeachers([]);
     setTeacherSearched(false);
-    setStudentSearched(false);
+    setAssignments([]);
+    setSchoolWorks([]);
+    clearRosterFilters();
+    setUnreviewedOnly(false);
     onStaffLogout?.();
   };
 
@@ -445,7 +483,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       setUsername(signupUsername.trim());
       setPassword('');
       setSignupPassword('');
-      setError(result.message || '관리자 승인 후 로그인할 수 있습니다.');
+      setNotice(result.message || '관리자 승인 후 로그인할 수 있습니다.');
     } finally {
       setSubmitting(false);
     }
@@ -510,7 +548,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       });
       setStudents(next);
       setEditingStudent(null);
-      await loadDashboard(staffRole);
+      await loadDashboard();
     } catch (err) {
       setEditMessage(err instanceof Error ? err.message : '학생 정보를 수정하지 못했습니다.');
     } finally {
@@ -630,7 +668,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
       const next = await apiAdminDeleteSessions(items);
       setSessions(next);
       setSelectedSessionKeys([]);
-      await loadDashboard(staffRole);
+      await loadDashboard();
     } catch (error) {
       window.alert(error instanceof Error ? error.message : '필사 기록을 삭제하지 못했습니다.');
     }
@@ -675,6 +713,46 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
   );
   const approvalCount = approvableStudents.length + (canManageTeachers ? pendingTeachers.length : 0);
 
+  // 홈에는 담임교사면 우리 반, 그 밖에는 맡은 범위 전체를 요약합니다.
+  const inHomeScope = (person?: { grade?: number; classNum?: number } | null) =>
+    !hasMyClass || (person?.grade === staffGrade && person?.classNum === staffClassNum);
+  const homeStudents = scopedStudents.filter((student) => student.approved !== false && inHomeScope(student));
+  const homeSessions = scopedSessions.filter((session) => inHomeScope(session.studentProfile));
+  const unreviewedReports = scopedReports.filter((report) => !isReviewed(report) && inHomeScope(report.studentProfile));
+  const sumOf = (key: 'sessionCount' | 'reportCount') => homeStudents.reduce((total, student) => total + student[key], 0);
+  const studentsById = useMemo(() => new Map(scopedStudents.map((student) => [student.id, student])), [scopedStudents]);
+  const assignmentStatus = useMemo(() => {
+    const typed = new Set(progress.typed);
+    const reported = new Set(progress.reported);
+    return new Map(
+      assignments.map((asg) => {
+        const targets = [...studentsById.values()].filter(
+          (student) =>
+            student.approved !== false &&
+            sameSchool(student.schoolName, asg.schoolName) &&
+            (asg.grade === 0 || student.grade === asg.grade) &&
+            (asg.classNum === 0 || student.classNum === asg.classNum)
+        );
+        const missing = targets.filter((student) => {
+          const key = `${asg.excerptId}\t${student.id}`;
+          return !typed.has(key) || (asg.requireReport && !reported.has(key));
+        });
+        return [asg.id, { total: targets.length, missing }] as const;
+      })
+    );
+  }, [assignments, progress, studentsById]);
+
+  const approveAllStudents = async () => {
+    if (!window.confirm(`가입을 요청한 학생 ${approvableStudents.length}명을 모두 승인할까요?`)) return;
+    setApproving(true);
+    try {
+      setStudents((await apiAdminApproveStudents(approvableStudents.map((student) => student.id))).students);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : '학생을 승인하지 못했습니다.');
+    } finally {
+      setApproving(false);
+    }
+  };
   const approveStudentAccount = (id: string) => {
     void apiAdminApproveStudent(id)
       .then(setStudents)
@@ -729,11 +807,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
 
   const filteredReports = useMemo(
     () =>
-      scopedReports.filter((report) =>
-        matchesRoster(report.studentProfile, rosterFilters, `${report.bookTitle} ${report.title}`)
+      scopedReports.filter(
+        (report) =>
+          (!unreviewedOnly || !isReviewed(report)) &&
+          matchesRoster(report.studentProfile, rosterFilters, `${report.bookTitle} ${report.title}`)
       ),
-    [scopedReports, filterSchool, filterGrade, filterClassNum, filterStudentNum, query]
+    [scopedReports, unreviewedOnly, filterSchool, filterGrade, filterClassNum, filterStudentNum, query]
   );
+
+  const findBooks = (text: string) => {
+    const q = text.replace(/\s+/g, '');
+    return q ? books.filter((book) => `${book.bookTitle}${book.title}${book.author}`.replace(/\s+/g, '').includes(q)) : books;
+  };
 
   const clearRosterFilters = () => {
     setQuery('');
@@ -902,7 +987,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 autoComplete="current-password"
               />
             </label>
-            {error && <p className="text-sm text-rose-400">{error}</p>}
+            {notice && <p role="status" className="text-sm text-emerald-400">{notice}</p>}
+            {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
             <button
               type="submit"
               disabled={submitting}
@@ -918,8 +1004,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     );
   }
 
-  const openStudentScreen = (destination: 'school-books' | 'race') => {
-    if (!(staffRole === 'teacher' || staffRole === 'school_admin') || !onBrowseStudentView || !adminName) return;
+  const openStudentScreen = (destination?: 'school-books' | 'race') => {
+    if (isAdmin || !onBrowseStudentView) {
+      onBack();
+      return;
+    }
     onBrowseStudentView(
       {
         username: adminName,
@@ -932,68 +1021,48 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     );
   };
 
+  const navItems: NavItem[] = [
+    { id: 'overview', label: '홈', icon: Home },
+    { id: 'approvals', label: '가입 승인', icon: Check, count: approvalCount },
+    { id: 'students', label: '학생', icon: Users },
+    { id: 'sessions', label: '필사 기록', icon: Keyboard },
+    { id: 'reports', label: '독후감', icon: FileText },
+    { id: 'assignments', label: '필사 과제', icon: ClipboardList },
+    { id: 'works', label: isAdmin ? '학교 작품 내려받기' : '학교 작품 관리', icon: BookOpen },
+    ...(canManageTeachers ? [{ id: 'teachers' as const, label: '담임교사', icon: UserPlus }] : []),
+  ];
+  const homeLabel = hasMyClass ? `${staffGrade}학년 ${staffClassNum}반` : isAdmin ? '전체 학교' : staffSchool;
+
   return (
     <StaffShell
-      title={consoleTitle}
-      subtitle={`${adminName} 계정${staffSchool ? ` · ${staffSchool}` : ''}`}
+      title={navItems.find((item) => item.id === tab)?.label || consoleTitle}
+      subtitle={`${consoleTitle} · ${adminName}${staffSchool ? ` · ${staffSchool}` : ''}${hasMyClass ? ` ${staffGrade}학년 ${staffClassNum}반` : ''}`}
+      nav={{ items: navItems, current: tab, onSelect: goTab }}
       onOpenSchoolWorks={canManageWorks ? () => openStudentScreen('school-books') : undefined}
       onOpenRace={canManageWorks ? () => openStudentScreen('race') : undefined}
-      onBack={() => {
-      if ((staffRole === 'teacher' || staffRole === 'school_admin') && onBrowseStudentView && adminName) {
-        onBrowseStudentView({
-          username: adminName,
-          role: staffRole,
-          schoolName: staffSchool,
-          grade: staffGrade,
-          classNum: staffClassNum,
-        });
-        return;
-      }
-      onBack();
-    }}
+      onBack={() => openStudentScreen()}
       bar={
         <>
           <button
             type="button"
-            onClick={() => {
-              if ((staffRole === 'teacher' || staffRole === 'school_admin') && onBrowseStudentView && adminName) {
-                onBrowseStudentView({
-                  username: adminName,
-                  role: staffRole,
-                  schoolName: staffSchool,
-                  grade: staffGrade,
-                  classNum: staffClassNum,
-                });
-                return;
-              }
-              onBack();
-            }}
-            className="px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
+            onClick={() => openStudentScreen()}
+            className="md:hidden px-3 py-2 rounded-lg text-xs bg-stone-800 border border-stone-700"
           >
             학생 화면
           </button>
           {canManageWorks && (
-            <>
-              <button
-                type="button"
-                onClick={() => openStudentScreen('school-books')}
-                className="md:hidden px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
-              >
-                학교 작품
-              </button>
-              <button
-                type="button"
-                onClick={() => openStudentScreen('race')}
-                className="md:hidden px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700"
-              >
-                실시간 대결
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => openStudentScreen('race')}
+              className="md:hidden px-3 py-2 rounded-lg text-xs bg-stone-800 border border-stone-700"
+            >
+              대결
+            </button>
           )}
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="px-3 py-1.5 rounded-lg text-xs bg-stone-800 border border-stone-700 flex items-center gap-1"
+            className="px-3 py-2 rounded-lg text-xs bg-stone-800 border border-stone-700 flex items-center gap-1"
           >
             <LogOut className="w-3.5 h-3.5" /> 로그아웃
           </button>
@@ -1002,49 +1071,39 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
     >
     <div className="min-h-screen bg-[#fbfaf8] text-stone-900">
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <StatCard icon={<Users className="w-4 h-4" />} label={isAdmin ? '등록 학생' : `${staffSchool} 학생`} value={overview.studentCount} onClick={() => setTab('students')} />
-          <StatCard icon={<Keyboard className="w-4 h-4" />} label="필사 기록" value={overview.sessionCount} onClick={() => setTab('sessions')} />
-          <StatCard icon={<FileText className="w-4 h-4" />} label="독후감" value={overview.reportCount} onClick={() => setTab('reports')} />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ['approvals', approvalCount ? `가입 승인 ${approvalCount}` : '가입 승인', Check],
-              ['overview', '개요', LayoutDashboard],
-              ['students', '학생', Users],
-              ['sessions', '필사 기록', Keyboard],
-              ['reports', '독후감', FileText],
-              ['assignments', assignments.length ? `필사 과제 ${assignments.length}` : '필사 과제', Check],
-              ...(isAdmin || canManageWorks ? ([['works', isAdmin ? '학교 작품 내려받기' : '학교 작품', BookOpen]] as const) : []),
-              ...(canManageTeachers ? ([['teachers', '담임교사', UserPlus]] as const) : []),
-            ] as const
-          ).map(([id, label, Icon]) => (
+      <main ref={mainRef} className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {dataState === 'failed' && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-rose-800">학생 자료를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.</p>
             <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm border ${
-                tab === id
-                  ? 'bg-amber-500 text-stone-950 border-amber-500 font-semibold'
-                  : 'bg-white text-stone-600 border-stone-200 hover:border-stone-300'
-              }`}
+              type="button"
+              onClick={() => {
+                setDataState('loading');
+                void loadDashboard();
+              }}
+              className="px-3 py-2 rounded-lg bg-rose-600 text-white text-sm font-semibold"
             >
-              <Icon className="w-4 h-4" />
-              {label}
+              다시 불러오기
             </button>
-          ))}
-        </div>
+          </div>
+        )}
 
         {tab === 'approvals' && (
           <section className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
-            <p className="text-sm font-semibold text-amber-950">
-              학생 가입 요청 {approvableStudents.length}건
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-amber-950">
+                학생 가입 요청 {loadingData ? '' : `${approvableStudents.length}건`}
+              </p>
+              {approvableStudents.length > 1 && (
+                <button type="button" disabled={approving} onClick={() => void approveAllStudents()} className={ROW_APPROVE}>
+                  <Check className="w-3.5 h-3.5" />
+                  {approving ? '승인하는 중...' : `${approvableStudents.length}명 모두 승인`}
+                </button>
+              )}
+            </div>
             {approvalError && <p className="text-sm text-rose-700">{approvalError}</p>}
             {approvableStudents.length === 0 ? (
-              <p className="text-sm text-stone-600">대기 중인 학생 가입 요청이 없습니다.</p>
+              <p className="text-sm text-stone-600">{loadingData ? '불러오는 중입니다...' : '대기 중인 학생 가입 요청이 없습니다. 새 요청은 자동으로 나타납니다.'}</p>
             ) : (
             <div className="space-y-2">
               {approvableStudents.map((student) => (
@@ -1081,10 +1140,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
         {tab === 'approvals' && canManageTeachers && (
           <section className="bg-sky-50 border border-sky-200 rounded-2xl p-4 space-y-3">
             <p className="text-sm font-semibold text-sky-950">
-              교사 가입 요청 {pendingTeachers.length}건
+              교사 가입 요청 {loadingData ? '' : `${pendingTeachers.length}건`}
             </p>
             {pendingTeachers.length === 0 ? (
-              <p className="text-sm text-stone-600">대기 중인 교사 가입 요청이 없습니다.</p>
+              <p className="text-sm text-stone-600">{loadingData ? '불러오는 중입니다...' : '대기 중인 교사 가입 요청이 없습니다.'}</p>
             ) : (
             <div className="space-y-2">
               {pendingTeachers.map((teacher) => (
@@ -1118,34 +1177,73 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
         )}
 
         {(tab === 'students' || tab === 'sessions' || tab === 'reports') && (
-          <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+          <form
+            className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (hasRosterFilter) setStudentSearched(true);
+            }}
+          >
+            {(hasMyClass || tab === 'reports') && (
+              <div className="flex flex-wrap items-center gap-2">
+                {hasMyClass &&
+                  (
+                    [
+                      [`우리 반 (${staffGrade}-${staffClassNum})`, filterGrade === String(staffGrade) && filterClassNum === String(staffClassNum), showMyClass],
+                      ['학교 전체', !filterGrade && !filterClassNum, () => { setFilterGrade(''); setFilterClassNum(''); }],
+                    ] as const
+                  ).map(([label, active, apply]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={apply}
+                      className={`px-3 py-2 rounded-lg text-sm border ${
+                        active ? 'bg-stone-900 border-stone-900 text-white font-semibold' : 'bg-white border-stone-200 text-stone-600'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                {tab === 'reports' && (
+                  <label className="inline-flex items-center gap-2 px-2 py-2 text-sm text-stone-700 cursor-pointer">
+                    <input type="checkbox" checked={unreviewedOnly} onChange={(e) => setUnreviewedOnly(e.target.checked)} className="w-4 h-4 accent-amber-500" />
+                    확인 안 한 독후감만
+                  </label>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-stone-800">
                 {tab === 'sessions' ? '필사 기록 조회' : tab === 'reports' ? '독후감 조회' : '학생 조회'}
               </p>
               <p className="text-xs text-stone-500">
-                {tab === 'students'
+                {loadingData
+                  ? '불러오는 중'
+                  : tab === 'students'
                   ? hideStudentRosterUntilSearch && !studentSearched
                     ? '조회 전'
                     : `${filteredStudents.length}명`
                   : tab === 'sessions'
                     ? `${filteredSessions.length}건`
                     : `${filteredReports.length}건`}
-                {hasRosterFilter ? ' · 조건 적용됨' : ''}
+                {!loadingData && tab !== 'students' && (tab === 'sessions' ? sessions : reports).length >= 200 ? ' · 최근 200건 안에서 찾습니다' : ''}
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 items-end">
+              {isAdmin && (
               <label className="block text-xs text-stone-500 col-span-2">
                 학교명
                 <SchoolNameField
                   value={filterSchool}
                   onChange={setFilterSchool}
-                  schools={isAdmin ? schools : [staffSchool]}
+                  schools={schools}
                   placeholder="예: 가온중"
                   variant="light"
                   inputClassName="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
                 />
               </label>
+              )}
               <label className="block text-xs text-stone-500">
                 학년
                 <input
@@ -1185,13 +1283,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm bg-white"
                 />
               </label>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 col-span-2">
                 {tab === 'students' && hideStudentRosterUntilSearch && (
                   <button
-                    type="button"
+                    type="submit"
                     disabled={!hasRosterFilter}
-                    onClick={() => setStudentSearched(true)}
-                    className="px-3 py-2 rounded-lg text-xs font-semibold bg-sky-700 text-white disabled:opacity-40"
+                    className="px-4 py-2 rounded-lg text-sm font-semibold bg-sky-700 text-white disabled:opacity-40"
                   >
                     조회
                   </button>
@@ -1200,51 +1297,104 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   type="button"
                   disabled={!hasRosterFilter}
                   onClick={clearRosterFilters}
-                  className="px-3 py-2 rounded-lg text-xs border border-stone-200 bg-stone-50 text-stone-600 disabled:opacity-40"
+                  className="px-3 py-2 rounded-lg text-sm border border-stone-200 bg-stone-50 text-stone-600 disabled:opacity-40"
                 >
                   조건 지우기
                 </button>
               </div>
             </div>
-          </div>
+          </form>
         )}
 
         {tab === 'overview' && (
-          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-            <p className="text-sm text-stone-600 leading-relaxed">
-              {staffRole === 'school_admin'
-                ? `${staffSchool} 학생과 교사의 회원가입 요청을 가입 승인 메뉴에서 승인하거나 거부할 수 있습니다.`
-                : '학교명·학년·반·번호 또는 이름으로 학생을 찾은 뒤, 필사 기록과 독후감을 확인할 수 있습니다.'}
-              {staffRole === 'admin'
-                ? ' 담임교사와 학교 최고관리자 아이디를 만들 수 있습니다.'
-                : staffRole === 'school_admin'
-                  ? ` ${staffSchool} 학생의 반·번호·성명(로그인 암호)을 수정하거나 삭제할 수 있습니다.`
-                  : staffRole === 'teacher'
-                    ? ` ${staffSchool} 담당 학급 학생들의 필사·독후 활동만 보입니다.`
-                    : ''}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setTab('approvals')} className="px-3 py-2 rounded-xl text-sm bg-emerald-600 text-white font-semibold">
-                가입 승인{approvalCount ? ` ${approvalCount}` : ''}
-              </button>
-              <button type="button" onClick={() => setTab('students')} className="px-3 py-2 rounded-xl text-sm bg-white border border-stone-200 text-stone-700">
-                학생 찾기
-              </button>
-              <button type="button" onClick={() => setTab('sessions')} className="px-3 py-2 rounded-xl text-sm bg-white border border-stone-200 text-stone-700">
-                필사 기록 조회
-              </button>
-              <button type="button" onClick={() => setTab('reports')} className="px-3 py-2 rounded-xl text-sm bg-white border border-stone-200 text-stone-700">
-                독후감 보기
-              </button>
+          <>
+            <section aria-label={`${homeLabel} 요약`}>
+              <h2 className="text-sm font-semibold text-stone-700 mb-2">{homeLabel} 요약</h2>
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <StatCard icon={<Users className="w-4 h-4" />} label="학생" value={loadingData ? null : homeStudents.length} onClick={() => goTab('students')} />
+                <StatCard icon={<Keyboard className="w-4 h-4" />} label="필사 기록" value={loadingData ? null : sumOf('sessionCount')} onClick={() => goTab('sessions')} />
+                <StatCard icon={<FileText className="w-4 h-4" />} label="독후감" value={loadingData ? null : sumOf('reportCount')} onClick={() => goTab('reports')} />
+              </div>
+            </section>
+            <div className="grid lg:grid-cols-2 gap-5 items-start">
+              <section className="min-w-0 bg-white border border-stone-200 rounded-2xl p-5">
+                <h2 className="font-bold mb-3">확인할 일</h2>
+                {loadingData ? (
+                  <p className="text-sm text-stone-500">불러오는 중입니다...</p>
+                ) : (
+                  <ul className="divide-y divide-stone-100">
+                    <TodoRow
+                      label="가입 승인 대기"
+                      value={approvalCount ? `${approvalCount}명` : '없음'}
+                      active={approvalCount > 0}
+                      onClick={() => goTab('approvals')}
+                    />
+                    <TodoRow
+                      label="확인 안 한 독후감"
+                      value={unreviewedReports.length ? `${unreviewedReports.length}건` : '없음'}
+                      active={unreviewedReports.length > 0}
+                      onClick={() => {
+                        if (hasMyClass) showMyClass();
+                        setUnreviewedOnly(true);
+                        goTab('reports');
+                      }}
+                    />
+                    {assignments
+                      .filter((asg) => !hasMyClass || ((asg.grade === 0 || asg.grade === staffGrade) && (asg.classNum === 0 || asg.classNum === staffClassNum)))
+                      .slice(0, 3)
+                      .map((asg) => {
+                        const status = assignmentStatus.get(asg.id);
+                        const left = status?.missing.length || 0;
+                        return (
+                          <TodoRow
+                            key={asg.id}
+                            label={`과제: ${asg.bookTitle}${asg.dueDate ? ` (마감 ${asg.dueDate})` : ''}`}
+                            value={!status?.total ? '대상 학생 없음' : left ? `미제출 ${left}명` : '모두 제출'}
+                            active={left > 0}
+                            onClick={() => goTab('assignments')}
+                          />
+                        );
+                      })}
+                    {assignments.length === 0 && (
+                      <TodoRow label="필사 과제" value="새로 내기" onClick={() => goTab('assignments')} />
+                    )}
+                  </ul>
+                )}
+              </section>
+              <section className="min-w-0 bg-white border border-stone-200 rounded-2xl p-5">
+                <h2 className="font-bold mb-3">최근 필사</h2>
+                {homeSessions.length === 0 ? (
+                  <p className="text-sm text-stone-500">{loadingData ? '불러오는 중입니다...' : '아직 필사 기록이 없습니다.'}</p>
+                ) : (
+                  <ul className="divide-y divide-stone-100">
+                    {homeSessions.slice(0, 5).map((session) => (
+                      <li key={sessionRecordKey(session)} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">
+                            {session.studentProfile?.name} · {session.excerptTitle}
+                          </span>
+                          <span className="block text-xs text-stone-500">
+                            {classLabel(session.studentProfile)} · {formatSessionWhen(session.timestamp)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs text-stone-600">
+                          {session.cpm}타 · {session.accuracy}%
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             </div>
-          </section>
+          </>
         )}
 
         {tab === 'students' && (
-          <section className="bg-white border border-stone-200 rounded-2xl p-4 flex flex-wrap items-end gap-3">
+          <details className="bg-white border border-stone-200 rounded-2xl">
+            <summary className="p-4 text-sm font-semibold text-stone-800 cursor-pointer">엑셀로 학생 아이디 한꺼번에 만들기</summary>
+            <div className="px-4 pb-4 flex flex-wrap items-end gap-3">
             <div>
-              <p className="text-sm font-semibold text-stone-800">학생 아이디 엑셀 생성</p>
-              <p className="text-xs text-stone-500 mt-1">양식에 학년·반·번호·성명을 채운 뒤 올리면 아이디가 만들어지고 엑셀로 받아집니다. 성명이 로그인 암호입니다.</p>
+              <p className="text-xs text-stone-500">양식에 학년·반·번호·성명을 채운 뒤 올리면 아이디가 만들어지고 엑셀로 받아집니다. 성명이 로그인 암호입니다.</p>
             </div>
             <label className="text-xs text-stone-500">
               학년도
@@ -1291,68 +1441,66 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 }}
               />
             </label>
-            {studentExcelMessage && <p className="w-full text-xs text-stone-600 whitespace-pre-wrap">{studentExcelMessage}</p>}
-          </section>
+            {studentExcelMessage && <p role="status" className="w-full text-sm text-stone-700 whitespace-pre-wrap">{studentExcelMessage}</p>}
+            </div>
+          </details>
         )}
 
         {tab === 'students' && (
           <AdminTable
             empty={
-              hideStudentRosterUntilSearch && !studentSearched
-                ? '학교명·학년·반·번호·이름 중 하나 이상을 넣고 조회하세요.'
+              loadingData
+                ? '불러오는 중입니다...'
+                : hideStudentRosterUntilSearch && !studentSearched
+                ? `${isAdmin ? '학교명·' : ''}학년·반·번호·이름 중 하나 이상을 넣고 조회하세요.`
                 : hasRosterFilter
                   ? isAdmin
                     ? '조건에 맞는 학생이 없습니다. 학교명·학년·반·번호를 확인해 주세요.'
                     : `조건에 맞는 학생이 없습니다. 선생님 계정은 ${staffSchool} 학생만 조회할 수 있습니다.`
                   : '등록된 학생이 없습니다.'
             }
-            headers={['학교', '학급', '이름', '상태', '필사', '독후감', '글자 수', '']}
+            headers={[...(isAdmin ? ['학교'] : []), '학급', '이름', '상태', '필사', '독후감', '글자 수', '']}
             rows={visibleStudents.map((student) => [
-              student.schoolName,
+              ...(isAdmin ? [student.schoolName] : []),
               `${student.grade}학년 ${student.classNum}반 ${student.studentNum}번`,
               student.name,
               student.approved === false ? '승인 대기' : '승인됨',
               String(student.sessionCount),
               String(student.reportCount),
-              String(student.totalChars),
+              student.totalChars.toLocaleString(),
               <span key={student.id} className="flex items-center justify-end gap-2">
                   {canApproveStudents &&
                   student.approved === false &&
                   (staffRole !== 'teacher' ||
                     ((!staffGrade || student.grade === staffGrade) && (!staffClassNum || student.classNum === staffClassNum))) ? (
-                    <button
-                      className="text-emerald-600 hover:text-emerald-700"
-                      title="가입 승인"
-                      onClick={() => {
-                        void apiAdminApproveStudent(student.id)
-                          .then(setStudents)
-                          .catch((error) => {
-                            window.alert(error instanceof Error ? error.message : '학생을 승인하지 못했습니다.');
-                          });
-                      }}
-                    >
-                      <Check className="w-4 h-4" />
+                    <button type="button" className={ROW_APPROVE} onClick={() => approveStudentAccount(student.id)}>
+                      <Check className="w-3.5 h-3.5" />
+                      승인
                     </button>
                   ) : null}
                   {canEditStudents ? (
                     <>
                   <button
-                    className="text-stone-500 hover:text-amber-700"
+                    type="button"
+                    className={ROW_BUTTON}
                     onClick={() => openStudentEditor(student)}
-                    title="학생 정보 수정"
                   >
-                    <Pencil className="w-4 h-4" />
+                    <Pencil className="w-3.5 h-3.5" />
+                    수정
                   </button>
                   <button
-                    className="text-rose-600 hover:text-rose-700"
+                    type="button"
+                    className={ROW_DELETE}
                     onClick={() => {
                       if (!window.confirm(`${student.name} 학생 계정과 기록을 삭제할까요?`)) return;
                       void apiAdminDeleteStudent(student.id)
                         .then(setStudents)
-                        .then(() => loadDashboard(staffRole));
+                        .then(() => loadDashboard())
+                        .catch((err) => window.alert(err instanceof Error ? err.message : '학생을 삭제하지 못했습니다.'));
                     }}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
+                    삭제
                   </button>
                     </>
                   ) : null}
@@ -1392,7 +1540,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
               </div>
             )}
             <AdminTable
-              empty={hasRosterFilter ? '조건에 맞는 필사 기록이 없습니다. 학생 이름이나 학년·반·번호를 바꿔 보세요.' : '필사 기록이 없습니다.'}
+              empty={loadingData ? '불러오는 중입니다...' : hasRosterFilter ? '조건에 맞는 필사 기록이 없습니다. 학생 이름이나 학년·반·번호를 바꿔 보세요.' : '필사 기록이 없습니다.'}
               headers={['선택', '일시', '학급', '학생', '작품', '평균 타수', '최고 타수', '정확도', '글자 수']}
               rows={filteredSessions.map((session) => {
                 const studentId = session.studentProfile?.accountId || '';
@@ -1404,12 +1552,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                     checked={selectedSessionKeys.includes(key)}
                     disabled={!studentId}
                     onChange={() => toggleSessionSelected(key)}
+                    className="w-4 h-4 accent-amber-500"
                     aria-label={`${session.studentProfile?.name || '학생'} 필사 기록 선택`}
                   />,
                   formatSessionWhen(session.timestamp),
                   classLabel(session.studentProfile),
                   session.studentProfile?.name || '-',
-                  `${session.bookTitle} · ${session.excerptTitle}`,
+                  clip(session.bookTitle === session.excerptTitle ? session.bookTitle : `${session.bookTitle} · ${session.excerptTitle}`),
                   `${session.cpm}`,
                   `${session.peakCpm || session.cpm}`,
                   `${session.accuracy}%`,
@@ -1422,55 +1571,64 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
 
         {tab === 'reports' && (
           <AdminTable
-            empty={hasRosterFilter ? '조건에 맞는 독후감이 없습니다.' : '독후감이 없습니다.'}
-            headers={['학급', '학생', '작품', '제목', '별점', '작성일', '']}
+            empty={loadingData ? '불러오는 중입니다...' : hasRosterFilter || unreviewedOnly ? '조건에 맞는 독후감이 없습니다.' : '독후감이 없습니다.'}
+            headers={['학급', '학생', '작품', '제목', '별점', '작성일', '확인', '']}
             rows={filteredReports.map((report) => [
               classLabel(report.studentProfile),
               report.studentProfile?.name || '-',
-              report.bookTitle,
-              report.title,
+              clip(report.bookTitle),
+              clip(report.title),
               `${report.rating}점`,
               formatSessionWhen(report.createdAt),
+              report.teacherStamp ? (
+                <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
+                  {report.teacherStamp}
+                </span>
+              ) : isReviewed(report) ? (
+                '확인함'
+              ) : (
+                <span className="text-stone-500">확인 전</span>
+              ),
               <span key={report.id} className="flex items-center justify-end gap-2">
-                {report.teacherStamp && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
-                    {report.teacherStamp}
-                  </span>
-                )}
                 <button
-                  className="text-stone-500 hover:text-amber-700"
-                  title="독후감 보기 및 피드백"
+                  type="button"
+                  className={ROW_BUTTON}
                   onClick={() => {
                     setViewingReport(report);
                     setFeedbackComment(report.teacherComment || '');
                     setFeedbackStamp(report.teacherStamp || '참 잘했어요');
+                    setFeedbackMessage('');
                   }}
                 >
-                  <Eye className="w-4 h-4" />
+                  <Eye className="w-3.5 h-3.5" />
+                  읽고 도장
                 </button>
                 <button
-                  className="text-stone-500 hover:text-amber-700"
-                  title="독후감 인쇄"
+                  type="button"
+                  className={ROW_BUTTON}
                   onClick={() => {
                     setViewingReport(report);
                     window.setTimeout(() => window.print(), 250);
                   }}
                 >
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-3.5 h-3.5" />
+                  인쇄
                 </button>
                 {isAdmin ? (
                   <button
-                    className="text-rose-600 hover:text-rose-700"
-                    title="독후감 삭제"
+                    type="button"
+                    className={ROW_DELETE}
                     onClick={() => {
                       const studentId = report.studentProfile?.accountId;
                       if (!studentId || !window.confirm('이 독후감을 삭제할까요?')) return;
                       void apiAdminDeleteReport(report.id, studentId)
                         .then(setReports)
-                        .then(() => loadDashboard('admin'));
+                        .then(() => loadDashboard())
+                        .catch((err) => window.alert(err instanceof Error ? err.message : '독후감을 삭제하지 못했습니다.'));
                     }}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
+                    삭제
                   </button>
                 ) : null}
               </span>,
@@ -1487,41 +1645,69 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                <label className="block sm:col-span-2">
-                  <span className="text-stone-500 block mb-1">과제 작품</span>
+                {isAdmin && (
+                  <label className="block sm:col-span-2 lg:col-span-4">
+                    <span className="text-stone-500 block mb-1">대상 학교</span>
+                    <SchoolNameField
+                      value={asgSchool}
+                      onChange={setAsgSchool}
+                      schools={schools}
+                      variant="light"
+                      placeholder="예: 금구중"
+                      inputClassName="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm"
+                    />
+                  </label>
+                )}
+                <label className="block">
+                  <span className="text-stone-500 block mb-1">작품 찾기</span>
+                  <input
+                    type="search"
+                    value={bookQuery}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setBookQuery(next);
+                      setAsgExcerptId(findBooks(next)[0]?.id || '');
+                    }}
+                    placeholder="제목이나 글쓴이"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                  />
+                </label>
+                <label className="block sm:col-span-1 lg:col-span-3">
+                  <span className="text-stone-500 block mb-1">과제 작품{books.length > 0 ? ` (${findBooks(bookQuery).length}편)` : ''}</span>
                   <select
                     value={asgExcerptId}
                     onChange={(e) => setAsgExcerptId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm"
                   >
-                    {PUBLIC_DOMAIN_BOOKS.map((b) => (
+                    {findBooks(bookQuery).map((b) => (
                       <option key={b.id} value={b.id}>
-                        [{b.category}] {b.bookTitle} - {b.title} ({b.author})
+                        {b.bookTitle === b.title ? b.title : `${b.bookTitle} · ${b.title}`} · {b.author}
                       </option>
                     ))}
+                    {findBooks(bookQuery).length === 0 && <option value="">{books.length ? '찾는 작품이 없습니다' : '작품을 불러오는 중...'}</option>}
                   </select>
                 </label>
                 <label className="block">
-                  <span className="text-stone-500 block mb-1">대상 학년 (0=전학년)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={6}
+                  <span className="text-stone-500 block mb-1">대상 학년</span>
+                  <select
                     value={asgGrade}
                     onChange={(e) => setAsgGrade(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
-                  />
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm"
+                  >
+                    <option value="0">전 학년</option>
+                    {GRADES.map((n) => <option key={n} value={n}>{n}학년</option>)}
+                  </select>
                 </label>
                 <label className="block">
-                  <span className="text-stone-500 block mb-1">대상 반 (0=전체 반)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
+                  <span className="text-stone-500 block mb-1">대상 반</span>
+                  <select
                     value={asgClassNum}
                     onChange={(e) => setAsgClassNum(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200"
-                  />
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm"
+                  >
+                    <option value="0">전체 반</option>
+                    {CLASS_NUMS.map((n) => <option key={n} value={n}>{n}반</option>)}
+                  </select>
                 </label>
                 <label className="block">
                   <span className="text-stone-500 block mb-1">마감일 (선택)</span>
@@ -1553,15 +1739,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 </label>
               </div>
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-xs text-emerald-700">{asgMessage}</span>
+                <span role="status" className={`text-sm ${asgFailed ? 'text-rose-700' : 'text-emerald-700'}`}>{asgMessage}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    const selected = PUBLIC_DOMAIN_BOOKS.find((b) => b.id === asgExcerptId);
-                    if (!selected) return;
+                    const selected = books.find((b) => b.id === asgExcerptId);
+                    const schoolName = isAdmin ? expandSchoolName(asgSchool) : staffSchool;
+                    setAsgFailed(true);
+                    if (!selected || !schoolName) {
+                      setAsgMessage(selected ? '대상 학교를 입력해 주세요.' : '과제로 낼 작품을 골라 주세요.');
+                      return;
+                    }
                     setAsgMessage('');
                     void apiAdminCreateAssignment({
-                      schoolName: isAdmin ? schools[0] || staffSchool : staffSchool,
+                      schoolName,
                       grade: Number(asgGrade || 0),
                       classNum: Number(asgClassNum || 0),
                       excerptId: selected.id,
@@ -1573,12 +1764,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                     })
                       .then((next) => {
                         setAssignments(next);
+                        void loadDashboard();
                         setAsgNote('');
+                        setAsgFailed(false);
                         setAsgMessage('필사 과제를 등록했습니다.');
                       })
                       .catch((err) => setAsgMessage(err instanceof Error ? err.message : '과제 등록에 실패했습니다.'));
                   }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold"
+                  className="shrink-0 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-sm font-bold"
                 >
                   과제 등록
                 </button>
@@ -1587,31 +1780,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
 
             {assignments.length === 0 ? (
               <div className="bg-white border border-stone-200 rounded-2xl p-8 text-center text-sm text-stone-500">
-                등록된 필사 과제가 없습니다.
+                {loadingData ? '불러오는 중입니다...' : '등록된 필사 과제가 없습니다.'}
               </div>
             ) : (
               <div className="space-y-3">
                 {assignments.map((asg) => {
-                  const targetStudents = students.filter(
-                    (s) =>
-                      sameSchool(s.schoolName, asg.schoolName) &&
-                      (asg.grade === 0 || s.grade === asg.grade) &&
-                      (asg.classNum === 0 || s.classNum === asg.classNum)
-                  );
-                  const typedIds = new Set(
-                    sessions
-                      .filter((s) => s.excerptId === asg.excerptId && s.studentProfile?.accountId)
-                      .map((s) => String(s.studentProfile?.accountId))
-                  );
-                  const reportedIds = new Set(
-                    reports
-                      .filter((r) => r.excerptId === asg.excerptId && r.studentProfile?.accountId)
-                      .map((r) => String(r.studentProfile?.accountId))
-                  );
-                  const doneCount = targetStudents.filter(
-                    (s) => typedIds.has(s.id) && (!asg.requireReport || reportedIds.has(s.id))
-                  ).length;
-                  const pct = targetStudents.length > 0 ? Math.round((doneCount / targetStudents.length) * 100) : 0;
+                  const { total, missing } = assignmentStatus.get(asg.id) || { total: 0, missing: [] };
+                  const doneCount = total - missing.length;
+                  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
                   return (
                     <div key={asg.id} className="bg-white border border-stone-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1">
@@ -1635,17 +1811,27 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                         </div>
                         {asg.note && <p className="text-xs text-stone-500">{asg.note}</p>}
                         <div className="flex items-center gap-2 text-xs text-stone-600 pt-1">
-                          <span>제출 현황: <strong>{doneCount} / {targetStudents.length}명</strong> ({pct}%)</span>
+                          <span>제출 현황: <strong>{doneCount} / {total}명</strong> ({pct}%)</span>
                           <div className="w-28 h-1.5 bg-stone-200 rounded-full overflow-hidden">
                             <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
                           </div>
                         </div>
+                        {missing.length > 0 && (
+                          <details className="text-sm pt-1">
+                            <summary className="cursor-pointer text-amber-800 font-medium">미제출 {missing.length}명 보기</summary>
+                            <p className="mt-1.5 text-stone-700 leading-relaxed">
+                              {missing.map((student) => `${student.grade}-${student.classNum} ${student.studentNum}번 ${student.name}`).join(', ')}
+                            </p>
+                          </details>
+                        )}
                       </div>
                       <button
                         type="button"
                         onClick={() => {
                           if (!window.confirm(`'${asg.bookTitle}' 과제를 삭제할까요?`)) return;
-                          void apiAdminDeleteAssignment(asg.id).then(setAssignments);
+                          void apiAdminDeleteAssignment(asg.id)
+                            .then(setAssignments)
+                            .catch((err) => window.alert(err instanceof Error ? err.message : '과제를 삭제하지 못했습니다.'));
                         }}
                         className="self-start sm:self-center px-3 py-1.5 rounded-xl text-xs text-rose-600 border border-rose-200 hover:bg-rose-50"
                       >
@@ -1867,6 +2053,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 void searchTeachers();
               }}
             >
+              <h2 className="sm:col-span-2 lg:col-span-6 text-sm font-bold">교사 찾기</h2>
               {isAdmin ? (
                 <label className="text-xs text-stone-500 lg:col-span-2">
                   학교명
@@ -1951,6 +2138,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   });
               }}
             >
+              <h2 className="sm:col-span-2 lg:col-span-6 text-sm font-bold">새 교사 계정 만들기</h2>
               <label className="text-xs text-stone-500 lg:col-span-2">
                 학교명
                 {isAdmin ? (
@@ -2069,32 +2257,38 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                 new Date(teacher.lastLoginAt).toLocaleString('ko-KR'),
                 <div key={teacher.id} className="flex items-center justify-end gap-2">
                   <button
-                    className="text-stone-600 hover:text-stone-800"
-                    title="교사 정보 수정"
+                    type="button"
+                    className={ROW_BUTTON}
                     onClick={() => openTeacherEditor(teacher)}
                   >
-                    <Pencil className="w-4 h-4" />
+                    <Pencil className="w-3.5 h-3.5" />
+                    수정
                   </button>
                   {canManageTeachers &&
                   teacher.approved === false &&
                   (isAdmin || sameSchool(teacher.schoolName, staffSchool)) && (
                     <button
-                      className="text-emerald-600 hover:text-emerald-700"
-                      title="가입 승인"
+                      type="button"
+                      className={ROW_APPROVE}
                       onClick={() => approveTeacherAccount(teacher.id)}
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-3.5 h-3.5" />
+                      승인
                     </button>
                   )}
                   {isAdmin && (
                   <button
-                    className="text-rose-600 hover:text-rose-700"
+                    type="button"
+                    className={ROW_DELETE}
                     onClick={() => {
                       if (!window.confirm(`${teacher.username} 계정을 삭제할까요?`)) return;
-                      void apiAdminDeleteTeacher(teacher.id).then(() => searchTeachers());
+                      void apiAdminDeleteTeacher(teacher.id)
+                        .then(() => searchTeachers())
+                        .catch((err) => window.alert(err instanceof Error ? err.message : '교사 계정을 삭제하지 못했습니다.'));
                     }}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
+                    삭제
                   </button>
                   )}
                 </div>,
@@ -2178,7 +2372,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                         setReports(nextReports);
                         const updated = nextReports.find((r) => r.id === viewingReport.id);
                         if (updated) setViewingReport(updated);
+                        setFeedbackMessage('저장했습니다. 학생 화면에도 표시됩니다.');
                       })
+                      .catch((err) => setFeedbackMessage(err instanceof Error ? err.message : '저장하지 못했습니다. 다시 눌러 주세요.'))
                       .finally(() => setSavingFeedback(false));
                   }}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold disabled:opacity-50 shrink-0"
@@ -2186,6 +2382,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBack, loginMode = 'admin
                   {savingFeedback ? '저장 중...' : '도장·피드백 저장'}
                 </button>
               </div>
+              {feedbackMessage && <p role="status" className="text-sm text-amber-200">{feedbackMessage}</p>}
             </div>
 
             <div className="print-preview-stage bg-[#c4bfb6] p-4 sm:p-8 rounded-2xl flex justify-center">
@@ -2404,6 +2601,7 @@ function StaffShell({
   onBack,
   onOpenSchoolWorks,
   onOpenRace,
+  nav,
   dark,
   bar,
   children,
@@ -2413,6 +2611,7 @@ function StaffShell({
   onBack: () => void;
   onOpenSchoolWorks?: () => void;
   onOpenRace?: () => void;
+  nav?: { items: NavItem[]; current: AdminTab; onSelect: (tab: AdminTab) => void };
   dark?: boolean;
   bar?: React.ReactNode;
   children: React.ReactNode;
@@ -2421,7 +2620,10 @@ function StaffShell({
     <div className={`min-h-full ${dark ? 'bg-stone-950 text-stone-100' : 'bg-[#fbfaf8] text-stone-900'}`}>
       {bar ? (
         <header className="fixed top-0 left-0 right-0 z-[60] h-16 bg-stone-900 text-stone-100 border-b border-stone-800">
-          <div className="h-full md:pl-56 px-4 sm:px-6 flex items-center justify-end gap-2">{bar}</div>
+          <div className="h-full md:pl-56 px-4 sm:px-6 flex items-center justify-end gap-2">
+            <h1 className="mr-auto md:pl-6 min-w-0 truncate font-bold">{title}</h1>
+            {bar}
+          </div>
         </header>
       ) : null}
       <aside
@@ -2443,42 +2645,74 @@ function StaffShell({
           </button>
           {subtitle && <p className="mt-3 text-xs text-stone-400 leading-relaxed">{subtitle}</p>}
         </div>
-        <nav className="flex-1 p-3 space-y-1">
-          <button
-            type="button"
-            onClick={onBack}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            학생 화면
-          </button>
-          {onOpenSchoolWorks && (
-            <button
-              type="button"
-              onClick={onOpenSchoolWorks}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800"
-            >
-              <KeyRound className="w-4 h-4" />
-              학교 작품
-            </button>
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {nav ? (
+            nav.items.map(({ id, label, icon: Icon, count }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={nav.current === id ? 'page' : undefined}
+                onClick={() => nav.onSelect(id)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-left ${
+                  nav.current === id ? 'bg-amber-500 text-stone-950 font-semibold' : 'font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="flex-1">{label}</span>
+                {Boolean(count) && <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold">{count}</span>}
+              </button>
+            ))
+          ) : (
+            <div className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 text-stone-950">
+              <Lock className="w-4 h-4" />
+              {title}
+            </div>
           )}
-          {onOpenRace && (
-            <button
-              type="button"
-              onClick={onOpenRace}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800"
-            >
-              <Swords className="w-4 h-4" />
-              실시간 대결
-            </button>
+          <p className="pt-4 pb-1 px-3 text-xs text-stone-500">학생 화면으로 이동</p>
+          {(
+            [
+              ['학생 화면', ArrowLeft, onBack],
+              ['학교 작품 필사', KeyRound, onOpenSchoolWorks],
+              ['실시간 대결', Swords, onOpenRace],
+            ] as const
+          ).map(
+            ([label, Icon, open]) =>
+              open && (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={open}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800"
+                >
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </button>
+              )
           )}
-          <div className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 text-stone-950">
-            <Lock className="w-4 h-4" />
-            {title}
-          </div>
         </nav>
       </aside>
       <div className={`${bar ? 'pt-16' : ''} md:pl-56 min-h-full`}>
+        {nav && (
+          <nav aria-label="교사 메뉴" className="md:hidden sticky top-16 z-40 bg-[#fbfaf8] border-b border-stone-200 flex gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]">
+            {nav.items.map(({ id, label, count }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={nav.current === id ? 'page' : undefined}
+                onClick={(event) => {
+                  event.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest' });
+                  nav.onSelect(id);
+                }}
+                className={`shrink-0 px-3 py-2 rounded-xl text-sm border ${
+                  nav.current === id ? 'bg-amber-500 text-stone-950 border-amber-500 font-semibold' : 'bg-white text-stone-600 border-stone-200'
+                }`}
+              >
+                {label}
+                {Boolean(count) && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-bold">{count}</span>}
+              </button>
+            ))}
+          </nav>
+        )}
         {children}
         <p className={`text-center text-xs py-6 ${dark ? 'text-stone-500' : 'text-stone-400'}`}>© jiseok</p>
       </div>
@@ -2494,21 +2728,37 @@ function StatCard({
 }: {
   icon: React.ReactNode;
   label: string;
-  value: number;
-  onClick?: () => void;
+  value: number | null;
+  onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="bg-white border border-stone-200 rounded-2xl p-4 flex items-center gap-3 text-left hover:border-amber-300 hover:shadow-sm transition-all"
+      className="bg-white border border-stone-200 rounded-2xl p-3 sm:p-4 flex items-center gap-3 text-left hover:border-amber-300 hover:shadow-sm transition-all"
     >
-      <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">{icon}</div>
+      <div className="hidden sm:flex w-10 h-10 rounded-xl bg-amber-50 text-amber-700 items-center justify-center">{icon}</div>
       <div>
         <p className="text-xs text-stone-500">{label}</p>
-        <p className="text-2xl font-bold">{value}</p>
+        {value === null ? (
+          <p className="my-1 h-6 w-12 rounded bg-stone-200 animate-pulse" aria-label="불러오는 중" />
+        ) : (
+          <p className="text-2xl font-bold tabular-nums">{value.toLocaleString()}</p>
+        )}
       </div>
     </button>
+  );
+}
+
+function TodoRow({ label, value, active, onClick }: { key?: React.Key; label: string; value: string; active?: boolean; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="w-full py-3 flex items-center gap-3 text-left text-sm hover:text-amber-800">
+        <span className="flex-1 min-w-0 truncate">{label}</span>
+        <span className={`shrink-0 ${active ? 'px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold' : 'text-stone-500'}`}>{value}</span>
+        <ChevronRight className="w-4 h-4 shrink-0 text-stone-400" />
+      </button>
+    </li>
   );
 }
 
@@ -2530,7 +2780,7 @@ function AdminTable({
         <thead className="bg-stone-50 text-stone-500 text-left">
           <tr>
             {headers.map((header) => (
-              <th key={header || 'action'} className="px-4 py-3 font-medium">
+              <th key={header || 'action'} className="px-4 py-3 font-medium whitespace-nowrap">
                 {header}
               </th>
             ))}
@@ -2540,7 +2790,10 @@ function AdminTable({
           {rows.map((row, index) => (
             <tr key={index} className="border-t border-stone-100">
               {row.map((cell, cellIndex) => (
-                <td key={cellIndex} className="px-4 py-3">
+                <td
+                  key={cellIndex}
+                  className={`px-4 py-3 whitespace-nowrap ${headers[cellIndex] === '' ? 'md:sticky md:right-0 bg-white' : ''}`}
+                >
                   {cell}
                 </td>
               ))}

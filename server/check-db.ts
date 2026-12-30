@@ -8,6 +8,9 @@ import {
   loginStudent,
   registerStudent,
   approveStudent,
+  approveStudents,
+  listPendingStudents,
+  query,
   resetSchemaCache,
   saveSession,
   saveReport,
@@ -746,6 +749,26 @@ async function main() {
   if (!bySchoolScope.some((row) => row.username === 'geumgu-homeroom')) {
     throw new Error('school-scoped teacher list should not require extra filters');
   }
+
+  // 담임교사는 담당 반 학생만 한꺼번에 승인할 수 있습니다.
+  const waiting = await Promise.all(
+    [1, 2].map((classNum) =>
+      registerStudent({ schoolYear: '2026학년도', schoolName: '일괄중학교', grade: 1, classNum, studentNum: 1, name: '대기학생' })
+    )
+  );
+  const waitingIds = waiting.map((item) => item.account?.id || '');
+  if ((await approveStudents(waitingIds, { schoolName: '일괄중학교', grade: 1, classNum: 1 })) !== 1) {
+    throw new Error('bulk approval should stay inside the teacher class');
+  }
+  if ((await listPendingStudents({ schoolName: '일괄중학교' })).map((student) => student.id).join() !== waitingIds[1]) {
+    throw new Error('only the other class should still be pending');
+  }
+
+  // 한 번 준비한 DB는 서버가 다시 켜져도 자료를 그대로 두고 준비 작업을 건너뜁니다.
+  const schemaVersion = async () => String((await query("SELECT value FROM app_meta WHERE name = 'schema_version'"))[0]?.value || '');
+  const versionBefore = await schemaVersion();
+  resetSchemaCache();
+  if (!versionBefore || (await schemaVersion()) !== versionBefore) throw new Error('schema version should be remembered');
 
   resetSchemaCache();
   try {

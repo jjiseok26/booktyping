@@ -305,11 +305,46 @@ export async function apiAdminMe() {
   }
 }
 
-export async function apiAdminOverview() {
-  const data = await adminRequest<{ overview: { studentCount: number; sessionCount: number; reportCount: number } }>(
-    '/api/admin-overview'
-  );
-  return data.overview;
+export type AdminStudentRow = StudentAccount & { sessionCount: number; reportCount: number; totalChars: number };
+export interface AdminTeacherRow {
+  id: string;
+  schoolName: string;
+  username: string;
+  grade: number;
+  classNum: number;
+  role: 'teacher' | 'school_admin';
+  approved?: boolean;
+  createdAt: number;
+  lastLoginAt: number;
+}
+export interface AdminDashboard {
+  students: AdminStudentRow[];
+  sessions: TypingSessionResult[];
+  reports: BookReport[];
+  schools: string[];
+  pendingTeachers: AdminTeacherRow[];
+  assignments: ClassAssignment[];
+  progress: { typed: string[]; reported: string[] };
+}
+
+export function apiAdminDashboard() {
+  return adminRequest<AdminDashboard>('/api/admin-dashboard');
+}
+
+export function apiAdminPending() {
+  return adminRequest<{ students: AdminStudentRow[]; teachers: AdminTeacherRow[] }>('/api/admin-pending');
+}
+
+export function apiAdminApproveStudents(ids: string[]) {
+  return adminRequest<{ approved: number; students: AdminStudentRow[] }>('/api/admin-approve-students', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  });
+}
+
+/** 로그인 버튼을 누르기 전에 서버를 미리 깨웁니다. 실패해도 로그인에는 영향이 없습니다. */
+export function apiWarmTeacherLogin() {
+  void request('/api/teacher-login').catch(() => undefined);
 }
 
 export async function apiAdminStudents() {

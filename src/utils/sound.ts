@@ -2,7 +2,7 @@
  * Synthetic audio effects using the Web Audio API for typing feedback.
  * No external mp3/wav files required, zero latency, runs offline.
  */
-import { SoundType } from '../types';
+import { SoundType, TypingSettings } from '../types';
 
 let audioCtx: AudioContext | null = null;
 
@@ -92,27 +92,37 @@ export function playKeySound(type: SoundType, volume: number = 0.5): void {
   }
 }
 
-export function playCompletionSound(volume: number = 0.5): void {
-  const ctx = getAudioContext();
-  if (!ctx || volume <= 0) return;
+/** 알림음: [주파수(Hz), 시작(초), 길이(초)] */
+const EFFECTS = {
+  sentence: [[783.99, 0, 0.12], [1046.5, 0.07, 0.18]],
+  typo: [[196, 0, 0.12]],
+  finish: [[523.25, 0, 0.35], [659.25, 0.08, 0.35], [783.99, 0.16, 0.35], [1046.5, 0.24, 0.35]],
+  count: [[523.25, 0, 0.15]],
+  start: [[1046.5, 0, 0.45]],
+  hurry: [[880, 0, 0.08]],
+  end: [[659.25, 0, 0.2], [523.25, 0.16, 0.2], [392, 0.32, 0.45]],
+} as const;
 
-  const now = ctx.currentTime;
-  const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6 chord arpeggio
-  notes.forEach((freq, idx) => {
+export type SoundSettings = Pick<TypingSettings, 'soundType' | 'soundVolume' | 'soundEffects'>;
+
+/** 음소거이거나 알림음을 꺼 두었으면 아무 소리도 내지 않습니다. */
+export function playEffect(name: keyof typeof EFFECTS, settings: SoundSettings): void {
+  if (settings.soundType === 'off' || !settings.soundEffects || settings.soundVolume <= 0) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  for (const [freq, delay, length] of EFFECTS[name]) {
+    const at = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-
-    gain.gain.setValueAtTime(0, now + idx * 0.08);
-    gain.gain.linearRampToValueAtTime(volume * 0.2, now + idx * 0.08 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.35);
-
+    osc.frequency.setValueAtTime(freq, at);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.linearRampToValueAtTime(settings.soundVolume * 0.2, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     osc.connect(gain);
     gain.connect(ctx.destination);
-
-    osc.start(now + idx * 0.08);
-    osc.stop(now + idx * 0.08 + 0.36);
-  });
+    osc.start(at);
+    osc.stop(at + length + 0.01);
+  }
 }

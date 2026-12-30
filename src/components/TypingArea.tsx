@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { BookExcerpt, TypingSettings, TypingSessionResult, StudentProfile, TypingProgress, ClassAssignment } from '../types';
 import { decomposeChar, countTotalStrokes, compareCharAccuracy, normalizeTypingText } from '../utils/hangul';
-import { playKeySound, playCompletionSound } from '../utils/sound';
+import { playEffect, playKeySound } from '../utils/sound';
 import { calculateSessionEffortPoints, clearStoredProgress, getStoredProgress, saveStoredProgress } from '../utils/storage';
 import { getTypingSentences } from '../data/firstBook';
 import { findGlossaryMatches } from '../data/literaryGlossary';
@@ -93,6 +93,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeGenRef = useRef(0);
   const completingRef = useRef(false);
+  const typoCountRef = useRef(0);
   const targetSentence = activeSentences[sentenceIndex] || '';
 
   const applyProgress = useCallback(
@@ -356,7 +357,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         earnedEffortPoints: earnedPoints,
       };
 
-      playCompletionSound(settings.soundVolume);
+      playEffect('finish', settings);
       void Promise.resolve(onSaveSession(sessionResult)).finally(() => {
         setCompletedResult(sessionResult);
         if (studentId) {
@@ -365,6 +366,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
         }
       });
     } else {
+      playEffect('sentence', settings);
       // Proceed to next sentence
       setSentenceIndex((prev) => prev + 1);
       setUserInput('');
@@ -387,7 +389,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
     realtimeCpm,
     sentenceIndex,
     sessionMistypedLetters,
-    settings.soundVolume,
+    settings,
     studentId,
     studentProfile,
     targetSentence,
@@ -455,6 +457,7 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
     // Real-time error detection and accuracy calculation
     let currentErrors = 0;
+    let settledErrors = 0; // 아직 조합 중일 수 있는 마지막 글자는 뺀 오타 수
     let currentCorrectStrokes = 0;
     let totalTargetStrokesSoFar = 0;
 
@@ -468,10 +471,13 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
 
       if (!result.isExact) {
         currentErrors++;
+        if (i < value.length - 1) settledErrors++;
       }
     }
 
     setErrorCount(currentErrors);
+    if (settledErrors > typoCountRef.current) playEffect('typo', settings);
+    typoCountRef.current = settledErrors;
 
     // Calculate real-time accuracy percentage
     if (value.length > 0) {
@@ -996,12 +1002,12 @@ export const TypingArea: React.FC<TypingAreaProps> = ({
               {settings.soundType !== 'off' ? (
                 <>
                   <Volume2 className="w-3.5 h-3.5 text-amber-700" />
-                  <span>타자 소리 켜짐</span>
+                  <span>소리 켜짐</span>
                 </>
               ) : (
                 <>
                   <VolumeX className="w-3.5 h-3.5 text-stone-500" />
-                  <span>타자 소리 꺼짐</span>
+                  <span>소리 꺼짐</span>
                 </>
               )}
             </button>

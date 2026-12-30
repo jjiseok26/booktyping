@@ -89,8 +89,10 @@ export default function App() {
   const [selectedBook, setSelectedBook] = useState<BookExcerpt>(FIRST_BOOK);
   const [books, setBooks] = useState<BookExcerpt[]>([FIRST_BOOK]);
   useEffect(() => {
+    // 교사 화면에서는 큰 작품 파일을 받지 않아 로그인과 자료 조회가 먼저 끝납니다.
+    if (currentView === 'admin' || books.length > 1) return;
     void loadBooks().then(setBooks).catch(() => undefined);
-  }, []);
+  }, [currentView, books.length]);
   const [history, setHistory] = useState<TypingSessionResult[]>([]);
   const [settings, setSettings] = useState<TypingSettings>(getStoredSettings());
   const [studentProfile, setStudentProfile] = useState<StudentProfile>(getStoredStudentProfile());
@@ -484,6 +486,7 @@ export default function App() {
             role={staffBrowse ? 'staff' : currentAccount ? 'student' : 'guest'}
             studentId={currentAccount?.id}
             schoolName={studentProfile.schoolName}
+            sound={settings}
             onOpenLogin={() => handleOpenAuthModal('login')}
           />
         )}

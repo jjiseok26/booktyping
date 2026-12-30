@@ -119,6 +119,25 @@ export function normalizeTypingText(text: string, trimEnds = true): string {
   return next;
 }
 
+const HAN = '\\p{Script=Han}';
+const HANJA_NOTE = new RegExp(`\\s*[(\\[]${HAN}[^)\\]]*[)\\]]`, 'gu');
+const HANJA = new RegExp(HAN, 'gu');
+
+/** 한글 옆 괄호 속 한자를 풀이째 지웁니다. 예: 서시 (序詩) → 서시 */
+export function stripHanja(text: string): string {
+  return text.replace(HANJA_NOTE, '').replace(HANJA, '');
+}
+
+/** 필사할 문장에서 한자와 특수기호를 지웁니다. 문장부호(. , ? ! " ' : %)는 남깁니다. */
+export function cleanPassage(text: string): string {
+  const normalized = normalizeTypingText(text);
+  const cleaned = normalizeTypingText(
+    stripHanja(normalized).replace(/[^\p{L}\p{M}\p{N}\s.,?!"':%]/gu, ' ').replace(/\s+(?=[.,?!])/g, '')
+  );
+  // 한자로만 된 글처럼 남는 내용이 없으면 원래 문장을 둡니다.
+  return /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : normalized;
+}
+
 function sameTypingChar(a: string, b: string): boolean {
   if (a === b) return true;
   return normalizeTypingText(a) === normalizeTypingText(b);

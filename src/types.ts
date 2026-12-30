@@ -153,6 +153,7 @@ export interface TypingSettings {
   fontSize: FontSize;
   soundType: SoundType;
   soundVolume: number;
+  soundEffects: boolean; // 문장 완성·오타·대결 알림음
   showKeyboardGuide: boolean;
   autoNextSentence: boolean;
 }

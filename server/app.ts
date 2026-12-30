@@ -33,6 +33,10 @@ import {
   updateStudentAccount,
   updateTeacher,
   approveStudent,
+  approveStudents,
+  listAssignmentProgress,
+  listPendingStudents,
+  warmUp,
   createApprovedStudents,
   listSchoolWorks,
   listAllSchoolWorks,
@@ -484,6 +488,14 @@ app.post(
   })
 );
 
+app.get(
+  '/api/teacher-login',
+  asyncRoute(async (_req, res) => {
+    await warmUp();
+    res.json({ success: true });
+  })
+);
+
 app.post(
   '/api/teacher-login',
   asyncRoute(async (req, res) => {
@@ -555,6 +567,60 @@ app.get(
     const staff = await requireStaff(req, res);
     if (!staff) return;
     res.json({ success: true, admin: staff });
+  })
+);
+
+async function pendingTeachers(staff: AdminAccount) {
+  if (staff.role === 'teacher') return [];
+  return (await listTeachers(teacherListScope(staff), {})).filter((teacher) => teacher.approved === false);
+}
+
+/** 교사 화면에 처음 필요한 자료를 한 번에 보냅니다. */
+app.get(
+  '/api/admin-dashboard',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const scope = staffScope(staff);
+    const loadAssignments = async () => {
+      const assignments = await listAssignments({ schoolName: staff.role === 'admin' ? '' : staff.schoolName });
+      return { assignments, progress: await listAssignmentProgress(assignments.map((item) => item.excerptId), scope) };
+    };
+    const [students, sessions, reports, schools, teachers, work] = await Promise.all([
+      listAllStudents(scope),
+      listAllSessions(200, scope),
+      listAllReports(200, scope),
+      listSchoolNames(),
+      pendingTeachers(staff),
+      loadAssignments(),
+    ]);
+    res.json({ success: true, students, sessions, reports, schools, pendingTeachers: teachers, ...work });
+  })
+);
+
+app.get(
+  '/api/admin-pending',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const [students, teachers] = await Promise.all([listPendingStudents(staffScope(staff)), pendingTeachers(staff)]);
+    res.json({ success: true, students, teachers });
+  })
+);
+
+app.post(
+  '/api/admin-approve-students',
+  asyncRoute(async (req, res) => {
+    const staff = await requireStaff(req, res);
+    if (!staff) return;
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 500) : [];
+    // 담임교사는 담당 학년·반 학생만 승인할 수 있습니다.
+    const scope =
+      staff.role === 'teacher'
+        ? { schoolName: staff.schoolName, grade: staff.grade, classNum: staff.classNum }
+        : staffScope(staff);
+    const approved = await approveStudents(ids, scope);
+    res.json({ success: true, approved, students: await listAllStudents(staffScope(staff)) });
   })
 );
 

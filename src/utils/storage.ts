@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: TypingSettings = {
   fontSize: 'lg',
   soundType: 'typewriter',
   soundVolume: 0.6,
+  soundEffects: true,
   showKeyboardGuide: false,
   autoNextSentence: true,
 };
