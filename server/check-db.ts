@@ -713,6 +713,29 @@ async function main() {
   await deleteRaceRoom(raceId, host);
   if ((await syncRace(racer, raceId, {})).success) throw new Error('closed race room should be gone');
 
+  const studentHost = { schoolName: '가온중학교', studentId: racer };
+  const rivalHost = { schoolName: '가온중학교', studentId: rival };
+  const studentRoom = await createRaceRoom(studentHost, '점심시간 한판');
+  if (studentRoom.success === false) throw new Error(studentRoom.message);
+  const studentRoomId = studentRoom.room.id;
+  if ((await createRaceRoom(studentHost, '또 만들기')).success) throw new Error('a student should keep only one open room');
+  if (!(await listRaceRooms('가온중'))[0]?.hostName) throw new Error('student rooms should show the host name');
+  if (!(await listRaceRooms('가온중', 'some-teacher')).length) throw new Error('teachers should see student rooms');
+  if ((await startRaceRound(studentRoomId, rivalHost, '가나다', 30)).success || (await deleteRaceRoom(studentRoomId, rivalHost)).success) {
+    throw new Error('another student should not manage the room');
+  }
+  if ((await deleteRaceRoom(studentRoomId, outsider)).success) throw new Error('another school should not close the room');
+  if (!(await startRaceRound(studentRoomId, studentHost, '가나다', 30)).success) throw new Error('the student host should start a round');
+  if (!(await syncRace(racer, studentRoomId, {})).success || !(await syncRace(rival, studentRoomId, {})).success) {
+    throw new Error('host and classmates should both race');
+  }
+  if (!(await stopRaceRound(studentRoomId, studentHost)).success) throw new Error('the student host should stop a round');
+  if (!(await deleteRaceRoom(studentRoomId, host)).success) throw new Error('a teacher should close a student room');
+  const teacherRoom = await createRaceRoom(host, '선생님 방');
+  if (teacherRoom.success === false) throw new Error(teacherRoom.message);
+  if ((await deleteRaceRoom(teacherRoom.room.id, studentHost)).success) throw new Error('a student should not close a teacher room');
+  await deleteRaceRoom(teacherRoom.room.id, host);
+
   const noTeacherDump = await listTeachers();
   if (noTeacherDump.length !== 0) throw new Error('teacher list should stay empty until search filters are set');
   const byUsernameOnly = await listTeachers(undefined, { username: 'geumgu-homeroom' });

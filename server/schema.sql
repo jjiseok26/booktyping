@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS race_rooms (
   id TEXT PRIMARY KEY,
   school_name TEXT NOT NULL,
   teacher_username TEXT NOT NULL,
+  host_student_id TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   sentence TEXT NOT NULL DEFAULT '',
   round INTEGER NOT NULL DEFAULT 0,

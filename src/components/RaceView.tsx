@@ -73,7 +73,7 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
     setBusy(true);
     setMessage('');
     try {
-      setRoom(await apiCreateRaceRoom(title));
+      setRoom(await apiCreateRaceRoom(title, isStaff));
       setTitle('');
     } catch (error) {
       setMessage(errorText(error));
@@ -102,12 +102,12 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
         실시간 타자 대결
       </h1>
       <p className="mt-2 mb-6 text-sm text-stone-600">
-        선생님이 문장을 내면 모두 동시에 입력하고, 순위가 바로 바뀝니다. 정확히 친 타수가 많을수록, 같으면 먼저 칠수록 순위가 높습니다.
+        선생님이나 친구가 만든 방에 들어가거나 직접 방을 만들어 보세요. 방을 만든 사람이 문장을 내면 모두 동시에 입력하고, 순위가 바로 바뀝니다. 정확히 친 타수가 많을수록, 같으면 먼저 칠수록 순위가 높습니다.
       </p>
 
       {role === 'guest' ? (
         <div className={`${CARD} text-center`}>
-          <p className="text-stone-600 text-sm mb-4">로그인한 학생만 우리 학교 대결방에 들어갈 수 있습니다.</p>
+          <p className="text-stone-600 text-sm mb-4">로그인하면 우리 학교 대결방에 들어가거나 직접 방을 만들 수 있습니다.</p>
           <button
             type="button"
             onClick={onOpenLogin}
@@ -119,25 +119,23 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
         </div>
       ) : (
         <>
-          {isStaff && (
-            <form onSubmit={create} className={`${CARD} mb-4 flex flex-col sm:flex-row gap-2`}>
-              <input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                maxLength={40}
-                aria-label="새 대결방 이름"
-                placeholder="새 대결방 이름 (예: 2학년 3반 국어 시간)"
-                className="flex-1 min-w-0 rounded-xl border border-stone-300 px-3 py-2.5 text-sm"
-              />
-              <button
-                type="submit"
-                disabled={busy || !title.trim()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-900 text-white text-sm font-semibold disabled:opacity-50"
-              >
-                <Plus className="w-4 h-4" />방 만들기
-              </button>
-            </form>
-          )}
+          <form onSubmit={create} className={`${CARD} mb-4 flex flex-col sm:flex-row gap-2`}>
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={40}
+              aria-label="새 대결방 이름"
+              placeholder={`새 대결방 이름 (예: ${isStaff ? '2학년 3반 국어 시간' : '점심시간 한판'})`}
+              className="flex-1 min-w-0 rounded-xl border border-stone-300 px-3 py-2.5 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={busy || !title.trim()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-900 text-white text-sm font-semibold disabled:opacity-50"
+            >
+              <Plus className="w-4 h-4" />방 만들기
+            </button>
+          </form>
           {message && (
             <p role="status" className="mb-3 text-sm text-rose-700">
               {message}
@@ -147,7 +145,7 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
             <p className="text-sm text-stone-500">대결방을 불러오는 중입니다...</p>
           ) : rooms.length === 0 ? (
             <div className={`${CARD} text-center text-sm text-stone-500`}>
-              {isStaff ? '열어 둔 대결방이 없습니다. 방을 만들어 주세요.' : '열린 대결방이 없습니다. 선생님이 방을 열면 여기에 나타납니다.'}
+              열린 대결방이 없습니다. 방을 만들어 주세요.
             </div>
           ) : (
             <div className="grid gap-3">
@@ -163,7 +161,13 @@ export const RaceView: React.FC<RaceViewProps> = ({ role, studentId, schoolName,
                 >
                   <span className="min-w-0">
                     <span className="block font-bold text-stone-900 truncate">{item.title}</span>
-                    <span className="block text-xs text-stone-500 mt-1">{item.teacherUsername} 선생님</span>
+                    <span className="block text-xs text-stone-500 mt-1">
+                      {!item.hostStudentId
+                        ? `${item.teacherUsername} 선생님`
+                        : item.hostStudentId === studentId && !isStaff
+                          ? '내가 만든 방'
+                          : `${item.hostName} 학생`}
+                    </span>
                   </span>
                   <span className="shrink-0 inline-flex items-center gap-1 text-sm font-semibold text-amber-800">
                     <DoorOpen className="w-4 h-4" />
@@ -192,6 +196,8 @@ function RaceRoomScreen({
   schoolName: string;
   onLeave: (reason?: string) => void;
 }) {
+  /** 문장을 내고 방을 닫을 수 있는 사람. 학생 방장은 진행하면서 함께 입력합니다. */
+  const canManage = isStaff || (Boolean(studentId) && summary.hostStudentId === studentId);
   const [state, setState] = useState<RaceState | null>(null);
   const [typed, setTyped] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -301,7 +307,7 @@ function RaceRoomScreen({
   const control = async (payload: Parameters<typeof apiControlRace>[1]): Promise<boolean> => {
     const sentAt = Date.now();
     try {
-      apply(await apiControlRace(summary.id, payload), sentAt);
+      apply(await apiControlRace(summary.id, payload, isStaff), sentAt);
       return true;
     } catch (err) {
       setError(errorText(err));
@@ -312,7 +318,7 @@ function RaceRoomScreen({
   const close = async () => {
     if (!window.confirm('대결방을 닫을까요? 순위 기록도 함께 지워집니다.')) return;
     try {
-      await apiDeleteRaceRoom(summary.id);
+      await apiDeleteRaceRoom(summary.id, isStaff);
       onLeave();
     } catch (err) {
       setError(errorText(err));
@@ -334,7 +340,7 @@ function RaceRoomScreen({
           <ArrowLeft className="w-4 h-4" />방 목록
         </button>
         <h1 className="min-w-0 truncate font-bold text-stone-900">{summary.title}</h1>
-        {isStaff ? (
+        {canManage ? (
           <button type="button" onClick={close} className="inline-flex items-center gap-1.5 py-2 text-sm text-rose-700">
             <Trash2 className="w-4 h-4" />방 닫기
           </button>
@@ -377,7 +383,7 @@ function RaceRoomScreen({
 
             {!room || phase === 'waiting' ? (
               <p className="py-8 text-center text-stone-500">
-                {isStaff ? '아래에서 문장과 입력 시간을 정하고 시작해 주세요.' : '선생님이 문장을 내면 5초 뒤에 시작합니다.'}
+                {canManage ? '아래에서 문장과 입력 시간을 정하고 시작해 주세요.' : '방을 만든 사람이 문장을 내면 5초 뒤에 시작합니다.'}
               </p>
             ) : phase === 'countdown' ? (
               <p aria-live="assertive" className="py-6 text-center text-7xl font-bold text-amber-600 tabular-nums">
@@ -428,7 +434,7 @@ function RaceRoomScreen({
               </div>
             )}
 
-            {isStaff && active && (
+            {canManage && active && (
               <button
                 type="button"
                 onClick={() => void control({ action: 'stop' })}
@@ -439,10 +445,10 @@ function RaceRoomScreen({
               </button>
             )}
           </section>
-          {isStaff && state && (
+          {canManage && state && (
             <div className={active ? 'hidden' : ''}>
               <RaceSetup
-                schoolName={schoolName}
+                schoolName={isStaff ? schoolName : ''}
                 onStart={(sentence, timeLimit) => control({ action: 'start', sentence, timeLimit })}
               />
             </div>
@@ -531,7 +537,7 @@ function RaceSetup({
   schoolName,
   onStart,
 }: {
-  schoolName: string;
+  schoolName: string; // 비어 있으면 암호가 걸린 학교 작품은 보여 주지 않음
   onStart: (sentence: string, timeLimit: number) => Promise<boolean>;
 }) {
   const [books, setBooks] = useState<BookExcerpt[]>([]);
@@ -547,7 +553,7 @@ function RaceSetup({
 
   useEffect(() => {
     void loadBooks().then(setBooks).catch(() => setError('작품 목록을 불러오지 못했습니다.'));
-    void apiListSchoolWorks(schoolName).then(setWorks).catch(() => setWorks([]));
+    if (schoolName) void apiListSchoolWorks(schoolName).then(setWorks).catch(() => setWorks([]));
   }, [schoolName]);
 
   const pick = (list: string[], index: number) => {
@@ -646,7 +652,7 @@ function RaceSetup({
         />
       </label>
       <fieldset>
-        <legend className="text-sm font-medium text-stone-700 mb-1">학생 입력 시간</legend>
+        <legend className="text-sm font-medium text-stone-700 mb-1">입력 시간</legend>
         <div className="flex flex-wrap items-center gap-2">
           {TIME_PRESETS.map((preset) => (
             <button

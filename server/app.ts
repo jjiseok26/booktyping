@@ -55,6 +55,7 @@ import {
   startRaceRound,
   stopRaceRound,
   syncRace,
+  type RaceHost,
 } from './race';
 import { expandSchoolName, sameSchool } from '../src/utils/schoolName';
 import { readStudentToken, signStudentToken } from './adminAuth.js';
@@ -1053,6 +1054,16 @@ async function requireRaceTeacher(req: express.Request, res: express.Response) {
   return staff;
 }
 
+/** 대결방을 만들고 진행할 사람: 로그인한 학생 또는 선생님 */
+async function requireRaceHost(req: express.Request, res: express.Response): Promise<RaceHost | null> {
+  const student = readStudentToken(readToken(req));
+  if (!student) return requireRaceTeacher(req, res);
+  const account = await getStudentById(student.studentId);
+  if (account) return { schoolName: account.schoolName, studentId: account.id };
+  res.status(401).json({ success: false, message: '학생 로그인이 필요합니다.' });
+  return null;
+}
+
 function sendRace(res: express.Response, result: { success: boolean; status?: number }): void {
   res.status(result.success ? 200 : result.status || 400).json(result);
 }
@@ -1081,23 +1092,23 @@ app.get(
 app.post(
   '/api/race-rooms',
   asyncRoute(async (req, res) => {
-    const staff = await requireRaceTeacher(req, res);
-    if (!staff) return;
-    sendRace(res, await createRaceRoom(staff, String(req.body?.title || '')));
+    const host = await requireRaceHost(req, res);
+    if (!host) return;
+    sendRace(res, await createRaceRoom(host, String(req.body?.title || '')));
   })
 );
 
 app.patch(
   '/api/race-rooms',
   asyncRoute(async (req, res) => {
-    const staff = await requireRaceTeacher(req, res);
-    if (!staff) return;
+    const host = await requireRaceHost(req, res);
+    if (!host) return;
     const id = String(req.query.id || '');
     sendRace(
       res,
       req.body?.action === 'stop'
-        ? await stopRaceRound(id, staff)
-        : await startRaceRound(id, staff, String(req.body?.sentence || ''), Number(req.body?.timeLimit))
+        ? await stopRaceRound(id, host)
+        : await startRaceRound(id, host, String(req.body?.sentence || ''), Number(req.body?.timeLimit))
     );
   })
 );
@@ -1105,9 +1116,9 @@ app.patch(
 app.delete(
   '/api/race-rooms',
   asyncRoute(async (req, res) => {
-    const staff = await requireRaceTeacher(req, res);
-    if (!staff) return;
-    sendRace(res, await deleteRaceRoom(String(req.query.id || ''), staff));
+    const host = await requireRaceHost(req, res);
+    if (!host) return;
+    sendRace(res, await deleteRaceRoom(String(req.query.id || ''), host));
   })
 );
 

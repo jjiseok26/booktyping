@@ -10,7 +10,7 @@ export const FIRST_BOOK: BookExcerpt = {
   year: '1948년 유고시집',
   category: '한국 근대시',
   difficulty: '초급',
-  title: '서시 (序詩)',
+  title: '서시',
   description: '윤동주 시인의 대표작으로, 한 점 부끄럼 없이 살고자 하는 결의와 순결한 양심을 노래한 명시입니다.',
   sourceAttribution: '국립중앙도서관 공유마당 / 자유이용 만료저작물',
   publicDomainReason: '저작권 보호기간 만료 (작가 사후 70년 경과, 1945년 작고)',

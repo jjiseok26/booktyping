@@ -669,8 +669,8 @@ export async function apiListRaceRooms(asStaff: boolean): Promise<RaceRoomSummar
   return data.rooms || [];
 }
 
-export async function apiCreateRaceRoom(title: string): Promise<RaceRoomSummary> {
-  const data = await adminRequest<{ room: RaceRoomSummary }>('/api/race-rooms', {
+export async function apiCreateRaceRoom(title: string, asStaff: boolean): Promise<RaceRoomSummary> {
+  const data = await (asStaff ? adminRequest : request)<{ room: RaceRoomSummary }>('/api/race-rooms', {
     method: 'POST',
     body: JSON.stringify({ title }),
   });
@@ -683,16 +683,17 @@ export async function apiGetRaceState(id: string): Promise<RaceState> {
 
 export async function apiControlRace(
   id: string,
-  payload: { action: 'start'; sentence: string; timeLimit: number } | { action: 'stop' }
+  payload: { action: 'start'; sentence: string; timeLimit: number } | { action: 'stop' },
+  asStaff: boolean
 ): Promise<RaceState> {
-  return adminRequest<RaceState>(`/api/race-rooms?id=${encodeURIComponent(id)}`, {
+  return (asStaff ? adminRequest : request)<RaceState>(`/api/race-rooms?id=${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }
 
-export async function apiDeleteRaceRoom(id: string): Promise<void> {
-  await adminRequest(`/api/race-rooms?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+export async function apiDeleteRaceRoom(id: string, asStaff: boolean): Promise<void> {
+  await (asStaff ? adminRequest : request)(`/api/race-rooms?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export async function apiSyncRace(payload: {

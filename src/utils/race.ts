@@ -8,7 +8,9 @@ export const RACE_MAX_SENTENCE = 300;
 export interface RaceRoomSummary {
   id: string;
   title: string;
-  teacherUsername: string;
+  teacherUsername: string; // 학생이 만든 방이면 ''
+  hostStudentId: string;   // 선생님이 만든 방이면 ''
+  hostName: string;        // 방을 만든 학생 이름
   createdAt: number;
 }
 

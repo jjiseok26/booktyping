@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { query, run, type AdminAccount } from './db';
+import { query, run } from './db';
 import { countTotalStrokes, normalizeTypingText } from '../src/utils/hangul';
 import {
   compareRaceEntries,
@@ -21,6 +21,11 @@ const ONLINE_MS = 15_000;
 const ROOM_LIFETIME_MS = 12 * 60 * 60 * 1000;
 
 type Row = Record<string, unknown>;
+
+/** 방을 만들고 진행하는 사람. 선생님 계정이거나 학생(studentId)입니다. */
+export type RaceHost =
+  | { schoolName: string; username: string; role: string; studentId?: undefined }
+  | { schoolName: string; studentId: string };
 type Failure = { success: false; status: number; message: string };
 type Result<T> = ({ success: true } & T) | Failure;
 
@@ -32,6 +37,8 @@ function mapSummary(row: Row): RaceRoomSummary {
     id: String(row.id),
     title: String(row.title),
     teacherUsername: String(row.teacher_username),
+    hostStudentId: String(row.host_student_id || ''),
+    hostName: String(row.host_name || ''),
     createdAt: Number(row.created_at),
   };
 }
@@ -80,42 +87,58 @@ async function loadEntries(room: RaceRoom, now: number): Promise<RaceEntry[]> {
     .sort(compareRaceEntries);
 }
 
+/** 선생님에게는 직접 만든 방과 학생들이 만든 방을 보여 줍니다. */
 export async function listRaceRooms(schoolName: string, teacherUsername?: string): Promise<RaceRoomSummary[]> {
   const names = schoolNameVariants(schoolName);
   if (!names.length) return [];
   await run('DELETE FROM race_rooms WHERE created_at < ?', [Date.now() - ROOM_LIFETIME_MS]);
   const rows = await query(
-    `SELECT id, title, teacher_username, created_at FROM race_rooms
-     WHERE school_name IN (${names.map(() => '?').join(', ')}) ${teacherUsername ? 'AND teacher_username = ?' : ''}
-     ORDER BY created_at DESC`,
+    `SELECT r.id, r.title, r.teacher_username, r.host_student_id, r.created_at, h.name AS host_name
+     FROM race_rooms r LEFT JOIN students h ON h.id = r.host_student_id
+     WHERE r.school_name IN (${names.map(() => '?').join(', ')})
+     ${teacherUsername ? "AND (r.teacher_username = ? OR r.host_student_id <> '')" : ''}
+     ORDER BY r.created_at DESC`,
     teacherUsername ? [...names, teacherUsername] : names
   );
   return rows.map(mapSummary);
 }
 
-export async function createRaceRoom(staff: AdminAccount, title: string): Promise<Result<{ room: RaceRoomSummary }>> {
+export async function createRaceRoom(host: RaceHost, title: string): Promise<Result<{ room: RaceRoomSummary }>> {
   const name = String(title || '').trim().slice(0, 40);
   if (!name) return fail(400, '방 이름을 입력해 주세요.');
+  const hostStudentId = host.studentId || '';
+  const teacherUsername = host.studentId === undefined ? host.username : '';
+  if (hostStudentId) {
+    const open = await query('SELECT id FROM race_rooms WHERE host_student_id = ? AND created_at >= ? LIMIT 1', [
+      hostStudentId,
+      Date.now() - ROOM_LIFETIME_MS,
+    ]);
+    if (open[0]) return fail(409, '이미 만든 방이 있습니다. 그 방을 닫은 뒤 새로 만들어 주세요.');
+  }
   const id = `race-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const createdAt = Date.now();
   await run(
-    'INSERT INTO race_rooms (id, school_name, teacher_username, title, created_at) VALUES (?, ?, ?, ?, ?)',
-    [id, staff.schoolName, staff.username, name, createdAt]
+    'INSERT INTO race_rooms (id, school_name, teacher_username, host_student_id, title, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, host.schoolName, teacherUsername, hostStudentId, name, createdAt]
   );
-  return { success: true, room: { id, title: name, teacherUsername: staff.username, createdAt } };
+  return { success: true, room: { id, title: name, teacherUsername, hostStudentId, hostName: '', createdAt } };
 }
 
-async function loadManagedRoom(id: string, staff: AdminAccount): Promise<Result<{ room: RaceRoom }>> {
+async function loadManagedRoom(id: string, host: RaceHost): Promise<Result<{ room: RaceRoom }>> {
   const rows = await query('SELECT * FROM race_rooms WHERE id = ? LIMIT 1', [id]);
   if (!rows[0]) return ROOM_GONE;
+  const room = mapRoom(rows[0]);
+  // 학생은 자기 방만, 선생님은 자기 방과 학생들이 만든 방을 관리합니다.
   const allowed =
-    sameSchool(String(rows[0].school_name), staff.schoolName) &&
-    (staff.role === 'school_admin' || String(rows[0].teacher_username) === staff.username);
-  return allowed ? { success: true, room: mapRoom(rows[0]) } : fail(403, '직접 만든 대결방만 진행할 수 있습니다.');
+    sameSchool(String(rows[0].school_name), host.schoolName) &&
+    (host.studentId !== undefined
+      ? room.hostStudentId === host.studentId
+      : host.role === 'school_admin' || room.hostStudentId !== '' || room.teacherUsername === host.username);
+  return allowed ? { success: true, room } : fail(403, '직접 만든 대결방만 진행할 수 있습니다.');
 }
 
-export async function getRaceState(id: string, staff: AdminAccount): Promise<Result<RaceState>> {
-  const found = await loadManagedRoom(id, staff);
+export async function getRaceState(id: string, host: RaceHost): Promise<Result<RaceState>> {
+  const found = await loadManagedRoom(id, host);
   if (found.success === false) return found;
   const now = Date.now();
   return { success: true, serverNow: now, room: found.room, entries: await loadEntries(found.room, now) };
@@ -123,7 +146,7 @@ export async function getRaceState(id: string, staff: AdminAccount): Promise<Res
 
 export async function startRaceRound(
   id: string,
-  staff: AdminAccount,
+  host: RaceHost,
   sentence: string,
   timeLimit: number
 ): Promise<Result<RaceState>> {
@@ -134,7 +157,7 @@ export async function startRaceRound(
   if (!(seconds >= RACE_MIN_SECONDS && seconds <= RACE_MAX_SECONDS)) {
     return fail(400, `입력 시간은 ${RACE_MIN_SECONDS}초에서 ${RACE_MAX_SECONDS}초 사이로 정해 주세요.`);
   }
-  const found = await loadManagedRoom(id, staff);
+  const found = await loadManagedRoom(id, host);
   if (found.success === false) return found;
   if (Date.now() < found.room.endsAt) return fail(409, '진행 중인 대결을 먼저 마감해 주세요.');
   const startedAt = Date.now() + RACE_COUNTDOWN_MS;
@@ -142,19 +165,19 @@ export async function startRaceRound(
     'UPDATE race_rooms SET sentence = ?, time_limit = ?, started_at = ?, ends_at = ?, round = round + 1 WHERE id = ?',
     [text, seconds, startedAt, startedAt + seconds * 1000, id]
   );
-  return getRaceState(id, staff);
+  return getRaceState(id, host);
 }
 
-export async function stopRaceRound(id: string, staff: AdminAccount): Promise<Result<RaceState>> {
-  const found = await loadManagedRoom(id, staff);
+export async function stopRaceRound(id: string, host: RaceHost): Promise<Result<RaceState>> {
+  const found = await loadManagedRoom(id, host);
   if (found.success === false) return found;
   const now = Date.now();
   await run('UPDATE race_rooms SET ends_at = ? WHERE id = ? AND ends_at > ?', [now, id, now]);
-  return getRaceState(id, staff);
+  return getRaceState(id, host);
 }
 
-export async function deleteRaceRoom(id: string, staff: AdminAccount): Promise<Result<object>> {
-  const found = await loadManagedRoom(id, staff);
+export async function deleteRaceRoom(id: string, host: RaceHost): Promise<Result<object>> {
+  const found = await loadManagedRoom(id, host);
   if (found.success === false) return found;
   await run('DELETE FROM race_rooms WHERE id = ?', [id]);
   return { success: true };

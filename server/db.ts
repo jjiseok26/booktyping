@@ -400,6 +400,7 @@ async function migrateExtraColumns(): Promise<void> {
     `ALTER TABLE book_reports ADD COLUMN teacher_stamp TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE book_reports ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''`,
     'ALTER TABLE book_reports ADD COLUMN reviewed_at BIGINT NOT NULL DEFAULT 0',
+    `ALTER TABLE race_rooms ADD COLUMN host_student_id TEXT NOT NULL DEFAULT ''`,
   ];
   for (const sql of teacherAlters) {
     try {
